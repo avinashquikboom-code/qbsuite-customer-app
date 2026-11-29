@@ -7,11 +7,15 @@ class CustomerProposalFeature {
   final String name;
   final String quantity;
   final String description;
+  final String frequency;
+  final num? price;
 
   const CustomerProposalFeature({
     required this.name,
     this.quantity = '',
     this.description = '',
+    this.frequency = '',
+    this.price,
   });
 
   factory CustomerProposalFeature.fromDynamic(dynamic raw) {
@@ -20,13 +24,17 @@ class CustomerProposalFeature {
         name: (raw['name'] ?? '').toString().trim(),
         quantity: (raw['quantity'] ?? '').toString().trim(),
         description: (raw['description'] ?? '').toString().trim(),
+        frequency: (raw['frequency'] ?? '').toString().trim(),
+        price: num.tryParse((raw['price'] ?? '').toString()),
       );
     }
     return CustomerProposalFeature(name: raw.toString().trim());
   }
 
   String get displayLine {
-    final head = quantity.isNotEmpty ? '$quantity × $name' : name;
+    var head = quantity.isNotEmpty ? '$quantity × $name' : name;
+    if (frequency.isNotEmpty) head = '$head ($frequency)';
+    if (price != null) head = '$head • ₹$price';
     return description.isNotEmpty ? '$head — $description' : head;
   }
 }

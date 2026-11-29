@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickboom_crm_customer/core/network/api_client.dart';
 import 'package:quickboom_crm_customer/core/network/app_url.dart';
@@ -201,3 +202,84 @@ final employeeProfileProvider = FutureProvider<EmployeeProfileData>((
     designation: authState.userRole ?? 'Staff',
   );
 });
+
+/// Self-service profile writes. All apps share the same backend endpoints:
+///   PUT  /auth/profile           -> updates User + linked Employee atomically
+///   POST /auth/profile/photo     -> multipart `file`, stores avatar
+///   POST /auth/profile/password  -> verifies current password
+/// Every method throws on failure (Dio rejects non-2xx and we also check the
+/// envelope), so callers only show success after the backend confirmed it.
+class EmployeeProfileRepository {
+  EmployeeProfileRepository(this._api);
+  final ApiClient _api;
+
+  static Map<String, dynamic> _payload(Response response) {
+    final body = response.data;
+    if (body is! Map) throw StateError('Unexpected response from server.');
+    if (body['success'] == false) {
+      throw StateError(body['message']?.toString() ?? 'Update failed.');
+    }
+    final data = body['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : Map<String, dynamic>.from(body);
+  }
+
+  Future<Map<String, dynamic>> updateProfile({
+    required String fullName,
+    required String phone,
+  }) async {
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    return _payload(await _api.put(AppUrl.profile, data: {
+      'firstName': parts.first,
+      'lastName': parts.skip(1).join(' '),
+      'phone': phone.trim(),
+    }));
+  }
+
+  Future<String?> uploadPhoto(String path) async {
+    final ext = path.split('.').last.toLowerCase();
+    final subtype = ext == 'png' ? 'png' : ext == 'webp' ? 'webp' : 'jpeg';
+    final data = _payload(await _api.post(
+      '${AppUrl.profile}/photo',
+      data: FormData.fromMap({
+        'file': await MultipartFile.fromFile(
+          path,
+          filename: 'profile.${subtype == 'jpeg' ? 'jpg' : subtype}',
+          contentType: DioMediaType('image', subtype),
+        ),
+      }),
+    ));
+    return data['avatar']?.toString();
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    _payload(await _api.post('${AppUrl.profile}/password', data: {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    }));
+  }
+}
+
+final employeeProfileRepositoryProvider = Provider<EmployeeProfileRepository>(
+  (ref) => EmployeeProfileRepository(ref.watch(apiClientProvider)),
+);
+
+/// Human-readable message from a failed profile request.
+String profileErrorMessage(Object error, String fallback) {
+  if (error is DioException) {
+    final data = error.response?.data;
+    if (data is Map) {
+      final message = data['message'];
+      if (message is List && message.isNotEmpty) return message.join('\n');
+      if (message != null && message.toString().trim().isNotEmpty) return message.toString();
+    }
+    if (error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout) {
+      return 'No connection. Please check your internet and try again.';
+    }
+  }
+  if (error is StateError) return error.message;
+  return fallback;
+}

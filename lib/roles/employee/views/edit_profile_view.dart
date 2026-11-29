@@ -113,17 +113,38 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   }
 
   Future<void> _handleSave() async {
+    if (_isSaving) return; // prevent duplicate submissions
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSaving = true);
 
-    // Simulate API save
-    await Future.delayed(const Duration(milliseconds: 900));
-
-    if (!mounted) return;
-    setState(() => _isSaving = false);
-
-    AppToast.success(context, 'Profile updated successfully.', title: 'Saved');
-    Navigator.pop(context);
+    final repo = ref.read(employeeProfileRepositoryProvider);
+    var detailsSaved = false;
+    try {
+      await repo.updateProfile(
+        fullName: _nameController.text,
+        phone: _phoneController.text,
+      );
+      detailsSaved = true;
+      if (_selectedAvatarFile != null) {
+        await repo.uploadPhoto(_selectedAvatarFile!.path);
+        _selectedAvatarFile = null;
+      }
+      // Refetch the centralized profile so every screen shows the saved data.
+      ref.invalidate(employeeProfileProvider);
+      if (!mounted) return;
+      AppToast.success(context, 'Profile updated successfully.', title: 'Saved');
+      Navigator.pop(context);
+    } catch (e) {
+      if (detailsSaved) ref.invalidate(employeeProfileProvider);
+      if (!mounted) return;
+      final message = profileErrorMessage(e, 'Could not update profile. Please try again.');
+      AppToast.error(
+        context,
+        detailsSaved ? 'Details saved, but the photo upload failed: $message' : message,
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   Future<void> _handlePhotoSelection() async {
@@ -256,7 +277,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
         setState(() {
           _selectedAvatarFile = File(pickedFile.path);
         });
-        AppToast.success(context, 'Profile photo updated.');
+        AppToast.success(context, 'Photo selected. Tap Save to upload it.');
       }
     } catch (e) {
       if (!mounted) return;
@@ -284,7 +305,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
             )
           else
             TextButton(
-              onPressed: _handleSave,
+              onPressed: _isSaving ? null : _handleSave,
               child: Text(
                 'Save',
                 style: GoogleFonts.outfit(
@@ -324,11 +345,8 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
                 label: 'Work Email',
                 icon: Remix.mail_line,
                 keyboardType: TextInputType.emailAddress,
-                validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Email is required';
-                  if (!v.contains('@')) return 'Enter a valid email';
-                  return null;
-                },
+                readOnly: true,
+                helperText: 'Contact HR to update your work email',
               ),
               const SizedBox(height: 14),
               _buildField(
@@ -667,6 +685,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     final confirmCtrl = TextEditingController();
     bool showCurrent = false;
     bool showNew = false;
+    bool submitting = false;
 
     showModalBottomSheet(
       context: context,
@@ -735,18 +754,46 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: () {
-                    if (newCtrl.text != confirmCtrl.text) {
-                      AppToast.error(context, 'Passwords do not match.');
-                      return;
-                    }
-                    Navigator.pop(context);
-                    AppToast.success(
-                      context,
-                      'Password changed successfully.',
-                      title: 'Done',
-                    );
-                  },
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          if (currentCtrl.text.isEmpty) {
+                            AppToast.error(context, 'Enter your current password.');
+                            return;
+                          }
+                          if (newCtrl.text.length < 6) {
+                            AppToast.error(context, 'New password must be at least 6 characters.');
+                            return;
+                          }
+                          if (newCtrl.text != confirmCtrl.text) {
+                            AppToast.error(context, 'Passwords do not match.');
+                            return;
+                          }
+                          setModalState(() => submitting = true);
+                          try {
+                            await ref
+                                .read(employeeProfileRepositoryProvider)
+                                .changePassword(
+                                  currentPassword: currentCtrl.text,
+                                  newPassword: newCtrl.text,
+                                );
+                            if (!context.mounted) return;
+                            Navigator.pop(context);
+                            if (!mounted) return;
+                            AppToast.success(
+                              this.context,
+                              'Password changed successfully.',
+                              title: 'Done',
+                            );
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            setModalState(() => submitting = false);
+                            AppToast.error(
+                              context,
+                              profileErrorMessage(e, 'Could not change password. Please try again.'),
+                            );
+                          }
+                        },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
@@ -756,7 +803,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
                     elevation: 0,
                   ),
                   child: Text(
-                    'Update Password',
+                    submitting ? 'Updating…' : 'Update Password',
                     style: GoogleFonts.outfit(
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
