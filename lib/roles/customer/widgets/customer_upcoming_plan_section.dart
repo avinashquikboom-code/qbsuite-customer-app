@@ -35,9 +35,10 @@ class CustomerUpcomingPlanSection extends ConsumerWidget {
     final upcomingAsync = ref.watch(customerUpcomingPlanProvider);
     final currentSubAsync = ref.watch(currentSubscriptionProvider);
 
-    // Prefer directly resolved upcomingPlan from provider, fallback to currentSubscription.upcomingPlan
+    // If customerUpcomingPlanProvider resolved with null from the backend,
+    // do not fall back to potentially stale cached subscription data.
     UpcomingPlan? upcomingPlan = upcomingAsync.asData?.value;
-    if (upcomingPlan == null) {
+    if (!upcomingAsync.hasValue && upcomingPlan == null) {
       final currentSub = currentSubAsync.asData?.value;
       if (currentSub?.upcomingPlan != null) {
         upcomingPlan = currentSub!.upcomingPlan;

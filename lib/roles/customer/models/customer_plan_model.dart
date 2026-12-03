@@ -93,9 +93,7 @@ List<String> _featureLabels(dynamic raw) {
     return raw.map((e) => e.toString()).toList();
   }
   if (raw is Map) {
-    return raw.entries
-        .map((entry) => '${entry.key}: ${entry.value}')
-        .toList();
+    return raw.entries.map((entry) => '${entry.key}: ${entry.value}').toList();
   }
   return const [];
 }
@@ -233,10 +231,7 @@ class PaymentMethodsConfig {
   Map<String, dynamic> toJson() => {
     'online': online,
     'offline': offline,
-    'paymentMethods': {
-      'online': online,
-      'offline': offline,
-    },
+    'paymentMethods': {'online': online, 'offline': offline},
     'paymentMode': paymentMode,
     'razorpayKeyId': razorpayKeyId,
     'bankDetails': bankDetails,
@@ -319,7 +314,9 @@ class SubscriptionPlan {
       pmConfig = PaymentMethodsConfig.fromJson(
         Map<String, dynamic>.from(json['paymentMethods'] as Map),
       );
-    } else if (json['offlinePaymentEnabled'] != null || json['onlinePaymentEnabled'] != null || json['razorpayEnabled'] != null) {
+    } else if (json['offlinePaymentEnabled'] != null ||
+        json['onlinePaymentEnabled'] != null ||
+        json['razorpayEnabled'] != null) {
       pmConfig = PaymentMethodsConfig.fromJson(json);
     }
 
@@ -395,6 +392,12 @@ class CustomerSubscription {
   final double? originalAmount;
   final double? discountAmount;
   final double? paidAmount;
+  final double? pendingAmount;
+  final double? totalAmount;
+  final String? paymentStatus;
+  final DateTime? dueDate;
+  final List<Map<String, dynamic>> installments;
+  final int? proposalId;
 
   const CustomerSubscription({
     required this.id,
@@ -423,6 +426,12 @@ class CustomerSubscription {
     this.originalAmount,
     this.discountAmount,
     this.paidAmount,
+    this.pendingAmount,
+    this.totalAmount,
+    this.paymentStatus,
+    this.dueDate,
+    this.installments = const [],
+    this.proposalId,
   });
 
   bool get isUpcoming => status == SubscriptionStatus.upcoming;
@@ -432,7 +441,8 @@ class CustomerSubscription {
     if (status == SubscriptionStatus.expired || reminder == 'EXPIRED') {
       return true;
     }
-    if (status == SubscriptionStatus.pending || status == SubscriptionStatus.upcoming) {
+    if (status == SubscriptionStatus.pending ||
+        status == SubscriptionStatus.upcoming) {
       return false;
     }
     final endOfDay = DateTime(
@@ -461,11 +471,7 @@ class CustomerSubscription {
   /// Upcoming means DB status is ACTIVE but startDate is still in the future.
   /// Pending means offline order or payment awaiting approval.
   bool get isPurchasedPlanVisible =>
-      !isExpired &&
-      (status == SubscriptionStatus.active ||
-          status == SubscriptionStatus.upcoming ||
-          status == SubscriptionStatus.pending ||
-          status == SubscriptionStatus.trial);
+      status != SubscriptionStatus.cancelled && planId.trim().isNotEmpty;
 
   bool get isCustomPlan =>
       planType.toUpperCase() == 'CUSTOM' ||
@@ -524,7 +530,9 @@ class CustomerSubscription {
       planType:
           json['planType']?.toString() ??
           (json['isCustomized'] == true ? 'CUSTOM' : 'DEFAULT'),
-      status: SubscriptionStatus.fromString(_statusFromPlanJson(json, start, end)),
+      status: SubscriptionStatus.fromString(
+        _statusFromPlanJson(json, start, end),
+      ),
       billingCycle: SubscriptionBillingCycle.fromString(
         json['billingCycle']?.toString(),
       ),
@@ -552,6 +560,25 @@ class CustomerSubscription {
       paidAmount: json['paidAmount'] == null
           ? null
           : double.tryParse(json['paidAmount'].toString()),
+      pendingAmount: json['pendingAmount'] == null
+          ? null
+          : double.tryParse(json['pendingAmount'].toString()),
+      totalAmount: json['totalAmount'] == null
+          ? null
+          : double.tryParse(json['totalAmount'].toString()),
+      paymentStatus: json['paymentStatus']?.toString(),
+      dueDate: (json['dueDate'] ?? json['nextDueDate']) == null
+          ? null
+          : DateTime.tryParse(
+              (json['dueDate'] ?? json['nextDueDate']).toString(),
+            ),
+      installments: json['installments'] is List
+          ? (json['installments'] as List)
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList()
+          : const [],
+      proposalId: (json['proposalId'] as num?)?.toInt(),
     );
   }
 
@@ -578,6 +605,12 @@ class CustomerSubscription {
     'reminder': reminder,
     'statusMessage': statusMessage,
     'upcomingPlan': upcomingPlan?.toJson(),
+    'paidAmount': paidAmount,
+    'pendingAmount': pendingAmount,
+    'totalAmount': totalAmount,
+    'paymentStatus': paymentStatus,
+    'dueDate': dueDate?.toIso8601String(),
+    'installments': installments,
   };
 }
 
@@ -992,6 +1025,14 @@ class RenewalStatus {
   final double originalPlanValue;
   final NextInstallment? nextInstallment;
   final bool newPlanRequired;
+  final String? planName;
+  final double? totalAmount;
+  final double? paidAmount;
+  final double? pendingAmount;
+  final String? paymentStatus;
+  final String? dueDate;
+  final String? subscriptionStatus;
+  final int? proposalId;
 
   const RenewalStatus({
     this.subscriptionId,
@@ -1004,6 +1045,14 @@ class RenewalStatus {
     required this.originalPlanValue,
     this.nextInstallment,
     required this.newPlanRequired,
+    this.planName,
+    this.totalAmount,
+    this.paidAmount,
+    this.pendingAmount,
+    this.paymentStatus,
+    this.dueDate,
+    this.subscriptionStatus,
+    this.proposalId,
   });
 
   factory RenewalStatus.fromJson(Map<String, dynamic> json) {
@@ -1022,6 +1071,14 @@ class RenewalStatus {
             )
           : null,
       newPlanRequired: json['newPlanRequired'] == true,
+      planName: json['planName']?.toString(),
+      totalAmount: (json['totalAmount'] as num?)?.toDouble(),
+      paidAmount: (json['paidAmount'] as num?)?.toDouble(),
+      pendingAmount: (json['pendingAmount'] as num?)?.toDouble(),
+      paymentStatus: json['paymentStatus']?.toString(),
+      dueDate: json['dueDate']?.toString(),
+      subscriptionStatus: json['subscriptionStatus']?.toString(),
+      proposalId: (json['proposalId'] as num?)?.toInt(),
     );
   }
 }

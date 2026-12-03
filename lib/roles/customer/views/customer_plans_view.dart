@@ -23,6 +23,8 @@ class CustomerPlansView extends ConsumerStatefulWidget {
 
 class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
     with WidgetsBindingObserver {
+  bool _userPickedPlan = false;
+
   @override
   void initState() {
     super.initState();
@@ -171,7 +173,27 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
               subAsync.when(
                 data: (sub) => CurrentPlanCard(
                   subscription: sub,
-                  onManagePlan: () {},
+                  onManagePlan: () {
+                    final plans = plansAsync.asData?.value ?? [];
+                    if (plans.isEmpty) return;
+                    final targetPlan = sub != null
+                        ? plans.firstWhere(
+                            (p) => p.id == sub.planId || p.code == sub.planCode,
+                            orElse: () => plans.first,
+                          )
+                        : plans.firstWhere(
+                            (p) => p.isRecommended,
+                            orElse: () => plans.first,
+                          );
+                    CheckoutBottomSheet.show(
+                      context: context,
+                      plan: targetPlan,
+                      cycle: sub?.billingCycle ?? selectedCycle,
+                      onOrderSuccess: (newOrder) {
+                        widget.onNavigateToTab?.call(3);
+                      },
+                    );
+                  },
                   onRenewPlan: () {
                     final plans = plansAsync.asData?.value ?? [];
                     if (plans.isEmpty) return;
@@ -196,7 +218,60 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-                error: (err, stack) => const SizedBox.shrink(),
+                error: (err, stack) => Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Remix.error_warning_line,
+                            color: AppColors.error,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Unable to load your subscription',
+                              style: GoogleFonts.outfit(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Please check your connection and retry.',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () => refreshCustomerPlansData(ref),
+                        icon: const Icon(Remix.refresh_line, size: 15),
+                        label: Text(
+                          'Retry',
+                          style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
 
               const SizedBox(height: 8),
@@ -293,16 +368,31 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                     '[PLAN_UI]\nPlans displayed count: ${plans.length}',
                   );
 
-                  // If selectedPlanCode is not in plans list, fall back to first plan
-                  final effectiveSelectedCode =
-                      plans.any((p) => p.code == selectedPlanCode)
-                      ? selectedPlanCode
-                      : (plans
-                            .firstWhere(
-                              (p) => p.isRecommended,
-                              orElse: () => plans.first,
+                  final assignedPlanCode = currentSub == null
+                      ? null
+                      : plans
+                            .where(
+                              (p) =>
+                                  p.id == currentSub.planId ||
+                                  p.code.trim().toUpperCase() ==
+                                      currentSub.planCode.trim().toUpperCase(),
                             )
-                            .code);
+                            .map((p) => p.code)
+                            .firstOrNull;
+
+                  // Auto-select the customer's assigned/proposed plan until the user picks another plan
+                  final effectiveSelectedCode =
+                      (!_userPickedPlan && assignedPlanCode != null)
+                      ? assignedPlanCode
+                      : plans.any((p) => p.code == selectedPlanCode)
+                      ? selectedPlanCode
+                      : (assignedPlanCode ??
+                            plans
+                                .firstWhere(
+                                  (p) => p.isRecommended,
+                                  orElse: () => plans.first,
+                                )
+                                .code);
 
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -329,6 +419,7 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                               isPending: currentSub?.isPending ?? false,
                               isUpcoming: currentSub?.isUpcoming ?? false,
                               onCardTap: () {
+                                setState(() => _userPickedPlan = true);
                                 ref
                                     .read(selectedPlanCodeProvider.notifier)
                                     .select(plan.code);

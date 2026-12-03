@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:dio/dio.dart';
+import 'package:quickboom_crm_customer/core/network/api_client.dart';
+import 'package:quickboom_crm_customer/core/network/app_url.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:quickboom_crm_customer/core/utils/app_toast.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
@@ -16,16 +19,16 @@ class ForgotPasswordView extends StatefulWidget {
 
 class _ForgotPasswordViewState extends State<ForgotPasswordView> {
   final _emailController = TextEditingController();
-  final _mobileController = TextEditingController();
   final _otpController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  // 'email' or 'mobile'
-  String _resetMethod = 'email';
-
-  // Stages: 'input' → 'otp' (mobile only) → 'success'
+  // Stages: 'input' → 'otp' → 'password' → 'success'
   String _stage = 'input';
+  String? _resetAuthorization;
+  String _deliveryMessage =
+      'The same code will be sent to your registered email and WhatsApp.';
+  String _notificationMessage = 'You can now sign in with your new password.';
 
   bool _isLoading = false;
   bool _isPasswordVisible = false;
@@ -34,59 +37,121 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
   @override
   void dispose() {
     _emailController.dispose();
-    _mobileController.dispose();
     _otpController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
   }
 
-  // ── Email reset flow ─────────────────────────────────────────────────
-  void _handleEmailReset() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty) {
-      AppToast.warning(context, 'Please enter your corporate email address.');
+  String _normalizedIdentifier() {
+    final raw = _emailController.text.trim();
+    return raw.contains('@') ? raw.toLowerCase() : raw;
+  }
+
+  // ── Email or mobile reset flow ───────────────────────────────────────
+  Future<void> _handleEmailReset() async {
+    final raw = _emailController.text.trim();
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (raw.isEmpty) {
+      AppToast.warning(context, 'Please enter your registered email or mobile number.');
       return;
     }
-    if (!email.contains('@')) {
-      AppToast.warning(context, 'Please enter a valid email address.');
+    if (!raw.contains('@') && digits.length < 10) {
+      AppToast.warning(context, 'Please enter a valid email address or 10-digit mobile number.');
       return;
     }
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _stage = 'success';
-    });
+    try {
+      final response = await ApiClient().post(
+        AppUrl.customerPasswordResetRequest,
+        data: {'email': _normalizedIdentifier()},
+      );
+      if (!mounted) return;
+      final payload = response.data is Map && response.data['data'] is Map
+          ? response.data['data'] as Map
+          : response.data is Map
+          ? response.data as Map
+          : const {};
+      final delivery = payload['delivery'];
+      if (delivery is Map) {
+        final emailStatus = delivery['email'] is Map
+            ? delivery['email']['status']
+            : null;
+        final whatsappStatus = delivery['whatsapp'] is Map
+            ? delivery['whatsapp']['status']
+            : null;
+        _deliveryMessage =
+            emailStatus == 'PROVIDER_ACCEPTED' &&
+                whatsappStatus == 'PROVIDER_ACCEPTED'
+            ? 'The same code was accepted by email and WhatsApp providers.'
+            : emailStatus == 'PROVIDER_ACCEPTED' ||
+                  whatsappStatus == 'PROVIDER_ACCEPTED'
+            ? 'Code delivery was partial. Check both channels; you can resend after 60 seconds.'
+            : 'Delivery failed. You can try again after 60 seconds.';
+      } else {
+        _deliveryMessage =
+            'If this account is eligible, the same code will be sent to email and WhatsApp.';
+      }
+      setState(() {
+        _isLoading = false;
+        _stage = 'otp';
+      });
+      AppToast.success(context, _deliveryMessage);
+    } on DioException catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      AppToast.error(context, _apiError(error, 'Could not send reset code.'));
+    }
   }
 
-  // ── Mobile reset flow ────────────────────────────────────────────────
-  void _handleSendOtp() async {
-    final mobile = _mobileController.text.trim();
-    if (mobile.isEmpty || mobile.length < 10) {
-      AppToast.warning(context, 'Please enter a valid 10-digit mobile number.');
+  Future<void> _handleVerifyOtp() async {
+    if (!RegExp(r'^\d{6}$').hasMatch(_otpController.text.trim())) {
+      AppToast.warning(
+        context,
+        'Please enter the 6-digit code sent by email and WhatsApp.',
+      );
       return;
     }
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _stage = 'otp';
-    });
-    AppToast.success(
-      context,
-      'OTP sent to +91 ${_mobileController.text.trim()}',
-      title: 'OTP Sent',
-    );
-  }
-
-  void _handleVerifyOtp() async {
-    if (_otpController.text.trim().length < 4) {
-      AppToast.warning(context, 'Please enter the OTP code received via SMS.');
+    try {
+      final response = await ApiClient().post(
+        AppUrl.customerPasswordResetVerifyOtp,
+        data: {
+          'email': _normalizedIdentifier(),
+          'otp': _otpController.text.trim(),
+        },
+      );
+      final payload = response.data is Map && response.data['data'] is Map
+          ? response.data['data'] as Map
+          : response.data as Map;
+      final authorization = payload['resetAuthorization']?.toString();
+      if (authorization == null || authorization.isEmpty) {
+        throw StateError('Server did not authorize password reset.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _resetAuthorization = authorization;
+        _isLoading = false;
+        _stage = 'password';
+      });
+      return;
+    } on DioException catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      AppToast.error(context, _apiError(error, 'Could not verify reset code.'));
+      return;
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      AppToast.error(
+        context,
+        error is StateError ? error.message : 'Could not verify reset code.',
+      );
       return;
     }
+  }
+
+  Future<void> _handleCompleteReset() async {
     final pwd = _newPasswordController.text;
     final confirm = _confirmPasswordController.text;
     if (pwd.length < 6) {
@@ -98,17 +163,62 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
       return;
     }
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _stage = 'success';
-    });
+    try {
+      final response = await ApiClient().post(
+        AppUrl.customerPasswordResetComplete,
+        data: {
+          'email': _normalizedIdentifier(),
+          'resetAuthorization': _resetAuthorization,
+          'newPassword': pwd,
+        },
+      );
+      if (!mounted) return;
+      final payload = response.data is Map && response.data['data'] is Map
+          ? response.data['data'] as Map
+          : response.data is Map
+          ? response.data as Map
+          : const {};
+      final notifications = payload['notifications'];
+      if (notifications is Map) {
+        final emailStatus = notifications['email'] is Map
+            ? notifications['email']['status']
+            : null;
+        final whatsappStatus = notifications['whatsapp'] is Map
+            ? notifications['whatsapp']['status']
+            : null;
+        _notificationMessage =
+            emailStatus == 'PROVIDER_ACCEPTED' &&
+                whatsappStatus == 'PROVIDER_ACCEPTED'
+            ? 'Confirmation was accepted by email and WhatsApp providers. You can now sign in.'
+            : emailStatus == 'PROVIDER_ACCEPTED' ||
+                  whatsappStatus == 'PROVIDER_ACCEPTED'
+            ? 'Password updated. Confirmation delivery was partial; you can now sign in.'
+            : 'Password updated, but confirmation delivery failed. You can now sign in.';
+      }
+      setState(() {
+        _isLoading = false;
+        _stage = 'success';
+      });
+    } on DioException catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      AppToast.error(context, _apiError(error, 'Could not reset password.'));
+    }
+  }
+
+  String _apiError(DioException error, String fallback) {
+    final data = error.response?.data;
+    if (data is Map && data['message'] != null) {
+      final message = data['message'];
+      return message is List ? message.join(', ') : message.toString();
+    }
+    return fallback;
   }
 
   void _resetToInput() {
     setState(() {
       _stage = 'input';
+      _resetAuthorization = null;
       _otpController.clear();
       _newPasswordController.clear();
       _confirmPasswordController.clear();
@@ -153,10 +263,12 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
               const SizedBox(height: 6),
               Text(
                 _stage == 'otp'
-                    ? 'Enter the OTP sent to your mobile and set a new password.'
+                    ? 'Enter the 6-digit code sent to your registered email and WhatsApp.'
+                    : _stage == 'password'
+                    ? 'Choose and confirm your new password.'
                     : _stage == 'success'
                     ? 'Your password reset was successful.'
-                    : 'Choose how you want to receive the reset link.',
+                    : 'Enter your registered email to receive a reset code.',
                 style: GoogleFonts.outfit(
                   fontSize: 13,
                   color: AppColors.textSecondary,
@@ -184,6 +296,8 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
                     ? _buildSuccessCard()
                     : _stage == 'otp'
                     ? _buildOtpStage()
+                    : _stage == 'password'
+                    ? _buildPasswordStage()
                     : _buildInputStage(),
               ),
             ],
@@ -211,16 +325,10 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
           child: Row(
             children: [
               _methodTab(
-                label: 'Via Email',
+                label: 'Via Email OTP',
                 icon: Remix.mail_line,
-                isActive: _resetMethod == 'email',
-                onTap: () => setState(() => _resetMethod = 'email'),
-              ),
-              _methodTab(
-                label: 'Via Mobile OTP',
-                icon: Remix.smartphone_line,
-                isActive: _resetMethod == 'mobile',
-                onTap: () => setState(() => _resetMethod = 'mobile'),
+                isActive: true,
+                onTap: () {},
               ),
             ],
           ),
@@ -233,9 +341,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
           switchInCurve: Curves.easeOut,
           transitionBuilder: (child, animation) =>
               FadeTransition(opacity: animation, child: child),
-          child: _resetMethod == 'email'
-              ? _buildEmailField()
-              : _buildMobileField(),
+          child: _buildEmailField(),
         ),
         const SizedBox(height: 24),
 
@@ -244,11 +350,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
           width: double.infinity,
           height: 52,
           child: ElevatedButton.icon(
-            onPressed: _isLoading
-                ? null
-                : (_resetMethod == 'email'
-                      ? _handleEmailReset
-                      : _handleSendOtp),
+            onPressed: _isLoading ? null : _handleEmailReset,
             icon: _isLoading
                 ? const SizedBox(
                     width: 18,
@@ -258,18 +360,9 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
                       color: Colors.white,
                     ),
                   )
-                : Icon(
-                    _resetMethod == 'email'
-                        ? Remix.send_plane_line
-                        : Remix.message_2_line,
-                    size: 18,
-                  ),
+                : Icon(Remix.send_plane_line, size: 18),
             label: Text(
-              _isLoading
-                  ? 'Sending…'
-                  : _resetMethod == 'email'
-                  ? 'Send Reset Link'
-                  : 'Send OTP to Mobile',
+              _isLoading ? 'Sending…' : 'Send Reset Code',
               style: GoogleFonts.outfit(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
@@ -306,9 +399,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  _resetMethod == 'email'
-                      ? 'A reset link will be sent to your registered corporate email. Check your inbox and spam folder.'
-                      : 'A 6-digit OTP will be sent to your registered mobile number via SMS.',
+                  'The same 6-digit reset code is sent to your registered email and WhatsApp. It expires after 10 minutes.',
                   style: GoogleFonts.outfit(
                     fontSize: 12,
                     color: AppColors.textSecondary,
@@ -324,7 +415,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
   }
 
   // ════════════════════════════════════════════════════════════════════
-  // STAGE 2: OTP + NEW PASSWORD (mobile only)
+  // STAGE 2: OTP verification
   // ════════════════════════════════════════════════════════════════════
   Widget _buildOtpStage() {
     return Column(
@@ -350,7 +441,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'OTP sent to +91 ${_mobileController.text.trim()}',
+                  'Reset code requested for ${_emailController.text.trim()}\n$_deliveryMessage',
                   style: GoogleFonts.outfit(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -390,35 +481,6 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
         ),
         const SizedBox(height: 20),
 
-        // New Password
-        _fieldLabel('New Password'),
-        const SizedBox(height: 8),
-        _styledTextField(
-          controller: _newPasswordController,
-          hint: 'Minimum 6 characters',
-          icon: Remix.lock_password_line,
-          isPassword: true,
-          isPasswordVisible: _isPasswordVisible,
-          onToggleVisibility: () =>
-              setState(() => _isPasswordVisible = !_isPasswordVisible),
-        ),
-        const SizedBox(height: 16),
-
-        // Confirm Password
-        _fieldLabel('Confirm New Password'),
-        const SizedBox(height: 8),
-        _styledTextField(
-          controller: _confirmPasswordController,
-          hint: 'Repeat new password',
-          icon: Remix.lock_2_line,
-          isPassword: true,
-          isPasswordVisible: _isConfirmPasswordVisible,
-          onToggleVisibility: () => setState(
-            () => _isConfirmPasswordVisible = !_isConfirmPasswordVisible,
-          ),
-        ),
-        const SizedBox(height: 28),
-
         SizedBox(
           width: double.infinity,
           height: 52,
@@ -435,7 +497,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
                   )
                 : const Icon(Remix.check_double_line, size: 18),
             label: Text(
-              _isLoading ? 'Verifying…' : 'Verify OTP & Reset Password',
+              _isLoading ? 'Verifying…' : 'Verify Code',
               style: GoogleFonts.outfit(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
@@ -454,10 +516,10 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
         const SizedBox(height: 14),
         Center(
           child: TextButton.icon(
-            onPressed: _isLoading ? null : _handleSendOtp,
+            onPressed: _isLoading ? null : _handleEmailReset,
             icon: const Icon(Remix.refresh_line, size: 16),
             label: Text(
-              'Resend OTP',
+              'Resend reset code',
               style: GoogleFonts.outfit(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -470,15 +532,76 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
     );
   }
 
+  Widget _buildPasswordStage() {
+    return Column(
+      key: const ValueKey('password_stage'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _fieldLabel('New Password'),
+        const SizedBox(height: 8),
+        _styledTextField(
+          controller: _newPasswordController,
+          hint: 'Minimum 6 characters',
+          icon: Remix.lock_password_line,
+          isPassword: true,
+          isPasswordVisible: _isPasswordVisible,
+          onToggleVisibility: () =>
+              setState(() => _isPasswordVisible = !_isPasswordVisible),
+        ),
+        const SizedBox(height: 16),
+        _fieldLabel('Confirm New Password'),
+        const SizedBox(height: 8),
+        _styledTextField(
+          controller: _confirmPasswordController,
+          hint: 'Repeat new password',
+          icon: Remix.lock_2_line,
+          isPassword: true,
+          isPasswordVisible: _isConfirmPasswordVisible,
+          onToggleVisibility: () => setState(
+            () => _isConfirmPasswordVisible = !_isConfirmPasswordVisible,
+          ),
+        ),
+        const SizedBox(height: 28),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: ElevatedButton.icon(
+            onPressed: _isLoading ? null : _handleCompleteReset,
+            icon: _isLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Remix.check_double_line, size: 18),
+            label: Text(
+              _isLoading ? 'Updating…' : 'Set New Password',
+              style: GoogleFonts.outfit(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   // ════════════════════════════════════════════════════════════════════
   // STAGE 3: SUCCESS CARD
   // ════════════════════════════════════════════════════════════════════
   Widget _buildSuccessCard() {
-    final isEmail = _resetMethod == 'email';
-    final sentTo = isEmail
-        ? _emailController.text.trim()
-        : '+91 ${_mobileController.text.trim()}';
-
     return Column(
       key: const ValueKey('success_stage'),
       children: [
@@ -508,14 +631,14 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  isEmail ? Remix.mail_check_line : Remix.shield_check_line,
+                  Remix.shield_check_line,
                   color: AppColors.primary,
                   size: 36,
                 ),
               ),
               const SizedBox(height: 18),
               Text(
-                isEmail ? 'Check Your Email' : 'Password Reset!',
+                'Password Reset!',
                 style: GoogleFonts.outfit(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -524,9 +647,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
               ),
               const SizedBox(height: 8),
               Text(
-                isEmail
-                    ? 'Reset instructions have been sent to:\n$sentTo'
-                    : 'Your password has been successfully reset.\nYou can now sign in.',
+                _notificationMessage,
                 textAlign: TextAlign.center,
                 style: GoogleFonts.outfit(
                   fontSize: 13,
@@ -629,27 +750,6 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
           hint: 'Enter your registered corporate email',
           icon: Remix.mail_line,
           keyboardType: TextInputType.emailAddress,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMobileField() {
-    return Column(
-      key: const ValueKey('mobile_field'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _fieldLabel('Registered Mobile Number'),
-        const SizedBox(height: 8),
-        _styledTextField(
-          controller: _mobileController,
-          hint: '+91 98765 43210',
-          icon: Remix.smartphone_line,
-          keyboardType: TextInputType.phone,
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[0-9+\- ]')),
-            LengthLimitingTextInputFormatter(13),
-          ],
         ),
       ],
     );

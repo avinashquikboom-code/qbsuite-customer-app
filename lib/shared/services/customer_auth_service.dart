@@ -81,7 +81,7 @@ class CustomerAuthService {
     final cleanMobile = mobile.trim();
     final cleanEmail = email.trim().toLowerCase();
     final cleanCity = city.trim();
-    final cleanPassword = password?.trim() ?? '';
+    final cleanPassword = password ?? '';
     if (cleanPassword.length < 6) {
       throw Exception('Please set a password with at least 6 characters.');
     }

@@ -488,7 +488,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
   // ==========================================
   Future<void> _handlePasswordLogin() async {
     final identifier = _identifierController.text.trim();
-    final password = _passwordController.text.trim();
+    final password = _passwordController.text;
 
     final validationError = _validateIdentifier();
     if (validationError != null) {
@@ -515,7 +515,11 @@ class _LoginViewState extends ConsumerState<LoginView> {
           : identifier.trim().toLowerCase();
       final resp = await apiClient.post(
         endpoint,
-        data: {'email': loginIdentifier, 'password': password},
+        data: {
+          'email': loginIdentifier,
+          'password': password,
+          'rememberMe': _rememberMe,
+        },
       );
 
       if (resp.statusCode == 200 && resp.data != null) {
@@ -926,7 +930,10 @@ class _LoginViewState extends ConsumerState<LoginView> {
     // DO NOT show Access Restricted error for incorrect passwords!
     if (statusCode == 401) {
       final invalidCredMsg = msg.isNotEmpty
-          ? msg
+          ? (msg.toLowerCase().contains('invalid credentials') &&
+                    _currentRole == MobileUserRole.customer
+                ? 'Invalid credentials. If this account was created from a lead, use Forgot Password to set your password first.'
+                : msg)
           : (_usesPassword
                 ? 'Invalid email/ID or password. Please try again.'
                 : 'Invalid credentials or OTP. Please try again.');

@@ -365,6 +365,20 @@ class CustomerProfileModel {
     return '';
   }
 
+  /// Avatar initials derived from company name (never generic "Customer")
+  String get companyInitials {
+    final clean = companyName.trim();
+    final source = clean.isNotEmpty
+        ? clean
+        : (name.trim().toLowerCase() != 'customer' ? name.trim() : '');
+    if (source.isEmpty) return 'CO';
+    final parts = source.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.length >= 2) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return source.substring(0, source.length.clamp(1, 2)).toUpperCase();
+  }
+
   /// Avatar initials derived from person full name
   String get personInitials {
     final clean = personFullName.trim();

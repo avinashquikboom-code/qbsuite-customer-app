@@ -20,6 +20,14 @@ class AppUrl {
   static const String refreshToken = '/auth/refresh';
   static const String sendOtp = '/auth/send-otp';
   static const String verifyOtp = '/auth/verify-otp';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String resetPassword = '/auth/reset-password';
+  static const String customerPasswordResetRequest =
+      '/auth/customer/password-reset/request';
+  static const String customerPasswordResetVerifyOtp =
+      '/auth/customer/password-reset/verify-otp';
+  static const String customerPasswordResetComplete =
+      '/auth/customer/password-reset/complete';
   static const String logout = '/auth/logout';
   static const String profile = '/auth/profile';
   static const String dataCapture = '/data-capture';

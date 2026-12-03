@@ -288,6 +288,198 @@ class CustomerRenewalStatusBanner extends ConsumerWidget {
       );
     }
 
+    if (status == 'PENDING_PAYMENT' ||
+        status == 'PARTIAL_PAYMENT' ||
+        status == 'OVERDUE') {
+      final isOverdue = status == 'OVERDUE';
+      final isPartial = status == 'PARTIAL_PAYMENT';
+      final bgColor = isOverdue
+          ? const Color(0xFFFEF2F2)
+          : const Color(0xFFFFFBEB);
+      final borderColor = isOverdue
+          ? const Color(0xFFFECACA)
+          : const Color(0xFFFDE68A);
+      final iconBg = isOverdue
+          ? const Color(0xFFFEE2E2)
+          : const Color(0xFFFEF3C7);
+      final accentColor = isOverdue
+          ? const Color(0xFFDC2626)
+          : const Color(0xFFD97706);
+      final titleColor = isOverdue
+          ? const Color(0xFF991B1B)
+          : const Color(0xFF92400E);
+      final subtitleColor = isOverdue
+          ? const Color(0xFFB91C1C)
+          : const Color(0xFFB45309);
+
+      final totalAmount = renewal.totalAmount ?? renewal.originalPlanValue;
+      final paidAmount = renewal.paidAmount ?? 0.0;
+      final pendingAmount =
+          renewal.pendingAmount ??
+          ((totalAmount - paidAmount) > 0 ? (totalAmount - paidAmount) : 0.0);
+      final statusLabel = isOverdue
+          ? 'Overdue'
+          : isPartial
+          ? 'Partially Paid'
+          : 'Pending';
+      final dueText =
+          renewal.dueDate != null && renewal.dueDate!.length >= 10
+          ? renewal.dueDate!.substring(0, 10)
+          : null;
+
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: borderColor, width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: (isOverdue ? Colors.red : Colors.amber).withValues(
+                alpha: 0.08,
+              ),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    isOverdue
+                        ? Remix.error_warning_line
+                        : Remix.wallet_3_line,
+                    color: accentColor,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${renewal.planName ?? 'Assigned Plan'} • $statusLabel',
+                        style: GoogleFonts.outfit(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: titleColor,
+                        ),
+                      ),
+                      Text(
+                        'Subscription: ${renewal.subscriptionStatus ?? 'PENDING'}',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          color: subtitleColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: borderColor),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Total: ₹${totalAmount.toStringAsFixed(0)}',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      Text(
+                        'Paid: ₹${paidAmount.toStringAsFixed(0)}',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF15803D),
+                        ),
+                      ),
+                      Text(
+                        'Pending: ₹${pendingAmount.toStringAsFixed(0)}',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: accentColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (dueText != null) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(Remix.calendar_line, size: 13, color: accentColor),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Due Date: $dueText',
+                          style: GoogleFonts.outfit(
+                            fontSize: 11,
+                            color: subtitleColor,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentColor,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: const Icon(Remix.bank_card_line, size: 16),
+                label: Text(
+                  'View Plan & Pay (₹${pendingAmount.toStringAsFixed(0)})',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                onPressed: () {
+                  if (onNavigateToPlans != null) {
+                    onNavigateToPlans!(1);
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return const SizedBox.shrink();
   }
 }

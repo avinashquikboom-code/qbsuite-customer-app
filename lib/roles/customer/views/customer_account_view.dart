@@ -212,9 +212,15 @@ class CustomerAccountView extends ConsumerWidget {
     CustomerProfileModel profile,
     AsyncValue<dynamic> subAsync,
   ) {
-    final customerPersonName = profile.personFullName.isNotEmpty
-        ? profile.personFullName
-        : (profile.name.trim().isNotEmpty ? profile.name : 'Valued Customer');
+    final rawCompany = profile.companyName.trim();
+    final rawName = profile.name.trim();
+    final displayCompanyName = rawCompany.isNotEmpty
+        ? rawCompany
+        : (rawName.isNotEmpty &&
+                rawName.toLowerCase() != 'customer' &&
+                rawName.toLowerCase() != 'valued customer'
+            ? rawName
+            : 'Company Not Set');
     final customerEmail =
         profile.email ?? profile.user?.email ?? 'No email on record';
     final customerPhone =
@@ -268,29 +274,17 @@ class CustomerAccountView extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          customerPersonName,
+                          displayCompanyName,
                           style: GoogleFonts.outfit(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: AppColors.textPrimary,
+                            height: 1.25,
                           ),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (profile.businessWithCode.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            profile.businessWithCode,
-                            style: GoogleFonts.outfit(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
                           customerEmail,
                           style: GoogleFonts.outfit(
@@ -415,11 +409,9 @@ class CustomerAccountView extends ConsumerWidget {
               ),
               child: Column(
                 children: [
-                  _buildDetailRow('Customer Name', customerPersonName),
+                  _buildDetailRow('Company Name', displayCompanyName),
                   const SizedBox(height: 12),
                   _buildDetailRow('Customer ID', profile.customerId),
-                  const SizedBox(height: 12),
-                  _buildDetailRow('Company Name', profile.companyName),
                   const SizedBox(height: 12),
                   _buildDetailRow('Workspace Domain', profile.domain ?? 'N/A'),
                   const SizedBox(height: 12),
@@ -698,7 +690,7 @@ class CustomerAccountView extends ConsumerWidget {
       ),
       child: Center(
         child: Text(
-          profile.personInitials,
+          profile.companyInitials,
           style: GoogleFonts.outfit(
             color: Colors.white,
             fontSize: 20,
@@ -933,7 +925,6 @@ class _EditProfileBottomSheetState
     setState(() => _isSaving = true);
 
     final updatePayload = <String, dynamic>{
-      'name': _nameController.text.trim(),
       'companyName': _companyController.text.trim(),
       'phone': _phoneController.text.trim(),
       if (_altPhoneController.text.trim().isNotEmpty)
@@ -950,6 +941,9 @@ class _EditProfileBottomSheetState
       final success = await ref
           .read(customerProfileProvider.notifier)
           .updateProfile(updatePayload);
+      if (success) {
+        ref.invalidate(currentCustomerBusinessProvider);
+      }
       if (mounted) {
         setState(() => _isSaving = false);
         if (success) {

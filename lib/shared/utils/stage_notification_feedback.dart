@@ -294,7 +294,7 @@ void showStageChannelFeedback(
   final bothSkipped = _bothUnconfigured(emailNotice, whatsappNotice);
   final key =
       '${stageId ?? 'unknown'}:${stageName ?? ''}|${bothSkipped ? 'both-skipped' : '${whatsappNotice?.status}:${whatsappNotice?.detail}:${whatsappNotice?.templateName}|${emailNotice?.status}:${emailNotice?.detail}:${emailNotice?.templateName}'}';
-  if (_visibleDeliveryKey == key) return;
+  if (_visibleDeliveryEntry != null || _visibleDeliveryKey == key) return;
 
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
@@ -345,114 +345,92 @@ class _DeliveryNoticeState extends State<_DeliveryNotice> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 5), () {
+    Future.delayed(const Duration(milliseconds: 1800), () {
       if (mounted) widget.onDismiss();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
+    final isSending = widget.notices.any(
+      (n) =>
+          n.status == 'QUEUED' ||
+          n.status == 'PROCESSING' ||
+          n.status == 'RETRYING' ||
+          n.status == 'PENDING',
+    );
+    final hasFailure = widget.notices.any((n) => n.status == 'FAILED');
+    final hasSent = widget.notices.any(
+      (n) =>
+          n.status == 'SENT' ||
+          n.status == 'DELIVERED' ||
+          n.status == 'READ',
+    );
+
+    const qbGreen = Color(0xFF20C466);
+    final label = isSending
+        ? 'Sending...'
+        : hasFailure
+            ? widget.notices.firstWhere((n) => n.status == 'FAILED').detail
+            : hasSent
+                ? 'Notification sent'
+                : (widget.summary ?? 'Processed');
+
     return Positioned(
       top: MediaQuery.paddingOf(context).top + 12,
       left: 16,
       right: 16,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: width < 420 ? width - 32 : 420),
+      child: IgnorePointer(
+        ignoring: true,
+        child: Align(
+          alignment: Alignment.topCenter,
           child: Material(
-            color: const Color(0xFF0F172A),
-            elevation: 8,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-              child: Column(
+            color: Colors.white,
+            elevation: 4,
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: hasFailure && !isSending
+                      ? const Color(0xFFFECACA)
+                      : const Color(0xFFD1FAE5),
+                ),
+              ),
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Message Delivery',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                  if (isSending)
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(qbGreen),
                       ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: widget.onDismiss,
-                        icon: const Icon(
-                          Remix.close_line,
-                          color: Colors.white70,
-                          size: 18,
-                        ),
+                    )
+                  else
+                    Icon(
+                      hasFailure
+                          ? Remix.error_warning_fill
+                          : Remix.checkbox_circle_fill,
+                      size: 15,
+                      color: hasFailure ? const Color(0xFFDC2626) : qbGreen,
+                    ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF0F172A),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
                       ),
-                    ],
+                    ),
                   ),
-                  if (widget.summary != null)
-                    Text(
-                      widget.summary!,
-                      style: const TextStyle(
-                        color: Color(0xFFCBD5E1),
-                        fontSize: 13,
-                        height: 1.35,
-                      ),
-                    ),
-                  if (widget.stageName?.trim().isNotEmpty == true)
-                    Text(
-                      'Stage: ${widget.stageName}',
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 12,
-                      ),
-                    ),
-                  for (final notice in widget.notices) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(notice.icon, color: notice.color, size: 16),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${notice.label}: ${notice.status} – ${notice.detail}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  height: 1.35,
-                                ),
-                              ),
-                              if (notice.templateName != null ||
-                                  notice.configurationStatus != null)
-                                Text(
-                                  [
-                                    if (notice.templateName != null)
-                                      'Template: ${notice.templateName}',
-                                    if (notice.configurationStatus != null)
-                                      'Configuration: ${notice.configurationStatus}',
-                                  ].join(' · '),
-                                  style: const TextStyle(
-                                    color: Color(0xFFCBD5E1),
-                                    fontSize: 11,
-                                    height: 1.4,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
                 ],
               ),
             ),

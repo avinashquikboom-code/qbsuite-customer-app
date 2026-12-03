@@ -370,10 +370,11 @@ class CustomerSubscriptionService {
       }
     }
 
-    // Subscription endpoints can return an empty body for a paid offline
-    // purchase whose start date is still ahead. The existing orders API already
-    // has that purchase. Use it only when no subscription record was returned.
-    found ??= await _subscriptionFromPaidOrders();
+    // Only fall back to paid orders when the subscription endpoints did not succeed
+    // (network/offline fallback); never fabricate a deleted/cancelled plan over a 200 response.
+    if (!subscriptionEndpointSucceeded) {
+      found ??= await _subscriptionFromPaidOrders();
+    }
 
     if (found != null && found.isPurchasedPlanVisible) {
       debugPrint(
@@ -386,6 +387,7 @@ class CustomerSubscriptionService {
     if (!subscriptionEndpointSucceeded) {
       final cached = await _getCachedSubscription();
       if (cached != null && cached.isPurchasedPlanVisible) return cached;
+      throw Exception('Unable to load subscription details. Please try again.');
     }
 
     await _clearCachedSubscription();
@@ -537,6 +539,8 @@ class CustomerSubscriptionService {
           if (extracted != null) {
             return UpcomingPlan.fromJson(extracted);
           }
+          // Server explicitly returned 200 with no upcomingPlan: do not show stale/cached plan.
+          return null;
         }
       } catch (e) {
         debugPrint(

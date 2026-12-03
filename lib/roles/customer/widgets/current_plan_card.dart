@@ -122,7 +122,7 @@ class CurrentPlanCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            '₹${_formatPrice(sub.purchasedPrice)}',
+                            '₹${_formatPrice(sub.totalAmount ?? sub.purchasedPrice)}',
                             style: GoogleFonts.outfit(
                               fontSize: 22,
                               fontWeight: FontWeight.w900,
@@ -194,7 +194,7 @@ class CurrentPlanCard extends StatelessWidget {
                                   ),
                                 ),
                                 Text(
-                                  sub.isExpired ? 'Expired' : 'Active',
+                                  sub.status.label,
                                   style: GoogleFonts.outfit(
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
@@ -208,6 +208,59 @@ class CurrentPlanCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (sub.totalAmount != null ||
+                          sub.paidAmount != null ||
+                          sub.pendingAmount != null) ...[
+                        const SizedBox(height: 16),
+                        _paymentSummary(sub),
+                        if (sub.installments.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          ...sub.installments.map((item) {
+                            final number =
+                                item['installmentNumber']?.toString() ?? '';
+                            final status =
+                                item['displayStatus']?.toString() ??
+                                item['status']?.toString() ??
+                                'PENDING';
+                            final amount =
+                                double.tryParse(
+                                  '${item['totalAmount'] ?? item['amount'] ?? 0}',
+                                ) ??
+                                0;
+                            final due = DateTime.tryParse(
+                              item['dueDate']?.toString() ?? '',
+                            );
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Installment $number · $status',
+                                      style: GoogleFonts.outfit(fontSize: 12),
+                                    ),
+                                  ),
+                                  Text(
+                                    '₹${_formatPrice(amount)}',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (due != null)
+                                    Text(
+                                      ' · ${_formatDate(due)}',
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 11,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+                      ],
                       const SizedBox(height: 20),
                       Text(
                         'INCLUDED FEATURES & SERVICES',
@@ -283,6 +336,69 @@ class CurrentPlanCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _paymentSummary(CustomerSubscription sub) {
+    final total = sub.totalAmount ?? sub.purchasedPrice;
+    final paid = sub.paidAmount ?? 0;
+    final balance = sub.pendingAmount ?? (total - paid).clamp(0, total);
+    final paymentStatus = (sub.paymentStatus ?? 'UNKNOWN').replaceAll('_', ' ');
+    Widget amount(String label, double value, {Color? color}) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 10,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          Text(
+            '₹${_formatPrice(value)}',
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: color ?? AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            amount('Plan total', total),
+            amount('Paid', paid),
+            amount(
+              'Balance',
+              balance,
+              color: balance > 0 ? AppColors.warning : AppColors.primary,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Payment status: $paymentStatus',
+          style: GoogleFonts.outfit(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: balance > 0 ? AppColors.warning : AppColors.primaryDark,
+          ),
+        ),
+        if (sub.dueDate != null)
+          Text(
+            'Next due: ${_formatDate(sub.dueDate!)}',
+            style: GoogleFonts.outfit(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
+      ],
     );
   }
 
@@ -551,7 +667,7 @@ class CurrentPlanCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          '₹${_formatPrice(sub.paidAmount ?? sub.purchasedPrice)}',
+                          '₹${_formatPrice(sub.totalAmount ?? sub.purchasedPrice)}',
                           style: GoogleFonts.outfit(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
@@ -570,7 +686,15 @@ class CurrentPlanCard extends StatelessWidget {
                   ],
                 ),
 
-                if (sub.couponCode != null && sub.couponCode!.trim().isNotEmpty) ...[
+                if (sub.totalAmount != null ||
+                    sub.paidAmount != null ||
+                    sub.pendingAmount != null) ...[
+                  const SizedBox(height: 12),
+                  _paymentSummary(sub),
+                ],
+
+                if (sub.couponCode != null &&
+                    sub.couponCode!.trim().isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text(
                     'Coupon ${sub.couponCode}',
@@ -699,23 +823,28 @@ class CurrentPlanCard extends StatelessWidget {
                         child: ElevatedButton.icon(
                           onPressed: isExpired
                               ? onRenewPlan
-                              : (sub.isPending
+                              : ((sub.pendingAmount ?? 0) > 0 || sub.isPending
                                     ? (onViewOrders ?? onManagePlan)
                                     : onManagePlan),
                           icon: Icon(
                             isExpired
                                 ? Remix.refresh_line
-                                : (sub.isPending
-                                      ? Remix.time_line
-                                      : Remix.arrow_up_circle_line),
+                                : ((sub.pendingAmount ?? 0) > 0
+                                      ? Remix.wallet_3_line
+                                      : (sub.isPending
+                                            ? Remix.time_line
+                                            : Remix.arrow_up_circle_line)),
                             size: 15,
                           ),
                           label: Text(
                             isExpired
                                 ? 'Renew Plan'
-                                : (sub.isPending
-                                      ? 'Pending Approval'
-                                      : 'Change Plan'),
+                                : (sub.pendingAmount != null &&
+                                          sub.pendingAmount! > 0
+                                      ? 'View Payments'
+                                      : (sub.isPending
+                                            ? 'Pending Approval'
+                                            : 'Change Plan')),
                             style: GoogleFonts.outfit(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
@@ -724,7 +853,8 @@ class CurrentPlanCard extends StatelessWidget {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: isExpired
                                 ? AppColors.error
-                                : (sub.isPending
+                                : (((sub.pendingAmount ?? 0) > 0 ||
+                                          sub.isPending)
                                       ? AppColors.warning
                                       : AppColors.primary),
                             foregroundColor: Colors.white,

@@ -569,7 +569,9 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
       debugPrint('[TOKEN_REFRESH]');
       debugPrint('failed');
       debugPrint('reason: no_refresh_token');
-      return (RefreshResultStatus.networkError, null);
+      // An access-token-only legacy session cannot be refreshed. Expire it so
+      // the app returns to login instead of retrying protected APIs with 401s.
+      return (RefreshResultStatus.authFailed, null);
     }
 
     final generation = _sessionGeneration;

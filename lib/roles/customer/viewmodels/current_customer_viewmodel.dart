@@ -358,7 +358,10 @@ final customerCalendarActivitiesForDateProvider =
         throw StateError('Sign in to view your customer calendar.');
       }
       final customerId = await customerIdFuture;
-      if (customerId.isEmpty) {
+      final resolvedCustId = customerId.isNotEmpty
+          ? customerId
+          : (apiClient.customerId?.trim() ?? '');
+      if (resolvedCustId.isEmpty) {
         throw StateError('Customer account could not be resolved.');
       }
 
@@ -367,13 +370,13 @@ final customerCalendarActivitiesForDateProvider =
       final loginState = ref.watch(loginStateProvider);
       final userId =
           loginState.userEmail ?? (loginState.customerId ?? 'UNKNOWN');
-      final customerCode = customerId.startsWith('QB-')
-          ? customerId
-          : 'QB-CUST-${customerId.padLeft(3, '0')}';
+      final customerCode = resolvedCustId.startsWith('QB-')
+          ? resolvedCustId
+          : 'QB-CUST-${resolvedCustId.padLeft(3, '0')}';
 
       debugPrint('[CALENDAR]');
       debugPrint('authenticatedUserId: $userId');
-      debugPrint('customerId: $customerId');
+      debugPrint('customerId: $resolvedCustId');
       debugPrint('customerCode: $customerCode');
       debugPrint('selectedDate: $dateStr');
       debugPrint('dateFrom: $dateStr');
@@ -425,21 +428,25 @@ final customerCalendarActivitiesForDateProvider =
                   continue;
                 }
 
-                final activity = CustomerCalendarActivity.fromJson(mapItem);
+                try {
+                  final activity = CustomerCalendarActivity.fromJson(mapItem);
 
-                // 1. Activity Type Filtering: Exclude payment reminders and pure billing entries
-                if (!activity.isValidCustomerFacingSchedule) {
-                  continue;
+                  // 1. Activity Type Filtering: Exclude payment reminders and pure billing entries
+                  if (!activity.isValidCustomerFacingSchedule) {
+                    continue;
+                  }
+
+                  final actDateKey = getScheduledDateString(activity);
+                  final isMatch = actDateKey == dateStr;
+
+                  if (!isMatch) {
+                    continue;
+                  }
+
+                  activities.add(activity);
+                } catch (e) {
+                  debugPrint('[Calendar] Skipping malformed activity item: $e');
                 }
-
-                final actDateKey = getScheduledDateString(activity);
-                final isMatch = actDateKey == dateStr;
-
-                if (!isMatch) {
-                  continue;
-                }
-
-                activities.add(activity);
               }
             }
 
