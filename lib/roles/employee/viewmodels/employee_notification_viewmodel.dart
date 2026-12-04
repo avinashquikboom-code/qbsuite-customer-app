@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/providers/auth_provider.dart';
+import '../../../core/models/user_role.dart';
 import '../services/employee_api_service.dart';
 
 class NotificationState {
@@ -43,15 +45,26 @@ class EmployeeNotificationNotifier extends Notifier<NotificationState> {
 
   @override
   NotificationState build() {
-    Future.microtask(() => loadNotifications());
-    return const NotificationState(isLoading: true);
+    final auth = ref.watch(loginStateProvider);
+    final isEmployee = auth.isLoggedIn && auth.role == UserRole.employee;
+    if (isEmployee) {
+      Future.microtask(() => loadNotifications());
+      return const NotificationState(isLoading: true);
+    }
+    return const NotificationState();
   }
 
   EmployeeApiService get _service => ref.read(employeeApiServiceProvider);
 
-  int _unread(List<Map<String, dynamic>> list) => list.where((n) => n['isRead'] == false || n['isUnread'] == true).length;
+  int _unread(List<Map<String, dynamic>> list) =>
+      list.where((n) => n['isRead'] == false || n['isUnread'] == true).length;
 
   Future<void> loadNotifications() async {
+    final auth = ref.read(loginStateProvider);
+    if (!auth.isLoggedIn || auth.role != UserRole.employee) {
+      state = const NotificationState();
+      return;
+    }
     try {
       state = state.copyWith(isLoading: true);
       _page = 1;
@@ -65,7 +78,11 @@ class EmployeeNotificationNotifier extends Notifier<NotificationState> {
       );
     } catch (e) {
       debugPrint('[NOTIFICATION_NOTIFIER] loadNotifications error: $e');
-      state = state.copyWith(isLoading: false, loadingMore: false, errorMessage: 'Could not load notifications. Please try again.');
+      state = state.copyWith(
+        isLoading: false,
+        loadingMore: false,
+        errorMessage: 'Could not load notifications. Please try again.',
+      );
     }
   }
 

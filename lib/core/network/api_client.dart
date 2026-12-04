@@ -205,14 +205,27 @@ class ApiClient {
           options.path = normalizeEndpoint(options.path);
 
           final isAuthEndpoint = isAuthPath(options.path);
+          final skipAuthRefresh = options.extra['__skipAuthRefresh'] == true;
 
           final requestGeneration = _sessionGeneration;
-          if (_credentialsNeedPersistence && _token != null && _refreshToken != null) {
+          if (_credentialsNeedPersistence &&
+              _token != null &&
+              _refreshToken != null) {
             try {
-              await SecureStorageService.saveTokens(accessToken: _token!, refreshToken: _refreshToken!);
+              await SecureStorageService.saveTokens(
+                accessToken: _token!,
+                refreshToken: _refreshToken!,
+              );
               _credentialsNeedPersistence = false;
             } catch (error) {
-              return handler.reject(DioException(requestOptions: options, type: DioExceptionType.unknown, message: 'Unable to save the session. Please retry.', error: error));
+              return handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.unknown,
+                  message: 'Unable to save the session. Please retry.',
+                  error: error,
+                ),
+              );
             }
           }
           final credentialVersion = _credentialVersion;
@@ -226,12 +239,14 @@ class ApiClient {
               SecureStorageService.getCustomerId(),
             ]);
           } catch (error) {
-            return handler.reject(DioException(
-              requestOptions: options,
-              type: DioExceptionType.unknown,
-              message: 'Unable to read the saved session. Please retry.',
-              error: error,
-            ));
+            return handler.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.unknown,
+                message: 'Unable to read the saved session. Please retry.',
+                error: error,
+              ),
+            );
           }
           if (requestGeneration != _sessionGeneration) {
             return handler.reject(
@@ -243,9 +258,36 @@ class ApiClient {
             );
           }
           if (credentialVersion == _credentialVersion) {
-            _token = _cleanCredential(credentials[0]);
-            _refreshToken = _cleanCredential(credentials[1]);
-            _customerId = _cleanCredential(credentials[2]);
+            final storedAccessToken = _cleanCredential(credentials[0]);
+            final storedRefreshToken = _cleanCredential(credentials[1]);
+            final storedCustomerId = _cleanCredential(credentials[2]);
+            final hasActiveInMemorySession =
+                _token != null && _token!.trim().isNotEmpty;
+
+            if (storedAccessToken == null &&
+                storedRefreshToken == null &&
+                hasActiveInMemorySession) {
+              // Bundled app modules have separate ApiClient instances but share
+              // secure-storage keys. Preserve this live session if another
+              // module clears its storage after an endpoint-specific 401.
+              _credentialsNeedPersistence = true;
+              try {
+                await SecureStorageService.saveTokens(
+                  accessToken: _token!,
+                  refreshToken: _refreshToken ?? '',
+                );
+                if (_customerId != null) {
+                  await SecureStorageService.saveCustomerId(_customerId!);
+                }
+                _credentialsNeedPersistence = false;
+              } catch (_) {
+                // Continue this request with memory credentials and retry later.
+              }
+            } else {
+              _token = storedAccessToken;
+              _refreshToken = storedRefreshToken;
+              _customerId = storedCustomerId;
+            }
           }
 
           // Proactive Token Expiration Check & Refresh before sending non-auth requests
@@ -291,6 +333,7 @@ class ApiClient {
           }
 
           if (!isAuthEndpoint &&
+              !skipAuthRefresh &&
               (isExpiringSoon || tokenExpired || _token == null) &&
               _refreshToken != null &&
               options.extra['__retried'] != true) {
@@ -455,7 +498,9 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
             responseData: error.response?.data,
             // Do not stringify Dio exceptions: their RequestOptions may carry
             // Authorization headers even for otherwise safe API failures.
-            error: isAuthEndpoint ? null : 'DioExceptionType.${error.type.name}',
+            error: isAuthEndpoint
+                ? null
+                : 'DioExceptionType.${error.type.name}',
             stackTrace: error.stackTrace,
             queryParameters: error.requestOptions.queryParameters,
           );
@@ -478,15 +523,24 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
 
           final alreadyRetried =
               error.requestOptions.extra['__retried'] == true;
+          final skipAuthRefresh =
+              error.requestOptions.extra['__skipAuthRefresh'] == true;
 
           final responseCode = _responseCode(error.response?.data);
           final terminalAccountFailure = _isTerminalAccountFailure(
             error.response?.data,
           );
-          final sentAuthorization = error.requestOptions.headers['Authorization']?.toString().trim();
-          if (terminalAccountFailure && !isAuthEndpoint &&
-              sentAuthorization != null && sentAuthorization.isNotEmpty &&
-              error.requestOptions.extra['__sessionGeneration'] == _sessionGeneration) {
+          final sentAuthorization = error
+              .requestOptions
+              .headers['Authorization']
+              ?.toString()
+              .trim();
+          if (terminalAccountFailure &&
+              !isAuthEndpoint &&
+              sentAuthorization != null &&
+              sentAuthorization.isNotEmpty &&
+              error.requestOptions.extra['__sessionGeneration'] ==
+                  _sessionGeneration) {
             debugPrint(
               '[SESSION_AUTH_FAILURE] endpoint=${error.requestOptions.path} status=${error.response?.statusCode} code=$responseCode',
             );
@@ -496,8 +550,11 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
 
           if (error.response?.statusCode == 401 && !isAuthEndpoint) {
             final options = error.requestOptions;
+            if (skipAuthRefresh) return handler.next(error);
             if (sentAuthorization == null || sentAuthorization.isEmpty) {
-              debugPrint('[AUTH_UNAUTHENTICATED_REQUEST] endpoint=${options.path}');
+              debugPrint(
+                '[AUTH_UNAUTHENTICATED_REQUEST] endpoint=${options.path}',
+              );
               return handler.next(error);
             }
             debugPrint(
@@ -528,7 +585,9 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
               if (status != RefreshResultStatus.success ||
                   refreshed == null ||
                   refreshed.trim().isEmpty) {
-                if (status == RefreshResultStatus.authFailed) {
+                if (status == RefreshResultStatus.authFailed &&
+                    _refreshToken != null &&
+                    _refreshToken!.trim().isNotEmpty) {
                   await clearAuth(reason: 'refresh_token_rejected');
                 }
                 return handler.next(
@@ -643,7 +702,9 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
       }
     } on DioException catch (dioErr) {
       final status = dioErr.response?.statusCode;
-      debugPrint('[AUTH_REFRESH_FAILED] status=${status ?? "none"} type=${dioErr.type.name}');
+      debugPrint(
+        '[AUTH_REFRESH_FAILED] status=${status ?? "none"} type=${dioErr.type.name}',
+      );
       if (status == 401 || status == 403) {
         debugPrint('[TOKEN_REFRESH]');
         debugPrint('failed');
@@ -934,16 +995,23 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
 
       if (statusCode == 200 && rawData != null && rawData.isNotEmpty) {
         const signature = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
-        final isPdf = rawData.length >= signature.length &&
-            List.generate(signature.length, (i) => rawData[i] == signature[i])
-                .every((matches) => matches);
+        final isPdf =
+            rawData.length >= signature.length &&
+            List.generate(
+              signature.length,
+              (i) => rawData[i] == signature[i],
+            ).every((matches) => matches);
         if (!isPdf) {
-          throw const FormatException('The server did not return a valid PDF document.');
+          throw const FormatException(
+            'The server did not return a valid PDF document.',
+          );
         }
         final tailStart = rawData.length > 1024 ? rawData.length - 1024 : 0;
         final tail = String.fromCharCodes(rawData.sublist(tailStart));
         if (!tail.contains('%%EOF')) {
-          throw const FormatException('The PDF download is incomplete. Please try again.');
+          throw const FormatException(
+            'The PDF download is incomplete. Please try again.',
+          );
         }
         return Uint8List.fromList(rawData);
       }

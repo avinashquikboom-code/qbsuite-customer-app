@@ -254,6 +254,12 @@ class _CustomerHomeCustomerCalendarSectionState
 
   String _getCalendarErrorMessage(dynamic error) {
     if (error is DioException) {
+      if (error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout) {
+        return 'Calendar is temporarily unavailable. Check your connection and retry.';
+      }
       final statusCode = error.response?.statusCode;
       if (statusCode == 403) {
         final data = error.response?.data;

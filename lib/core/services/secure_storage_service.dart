@@ -30,8 +30,10 @@ class SecureStorageService {
   static const Duration _storageTimeout = Duration(seconds: 5);
   static Map<String, String>? _mockStorage;
   static bool _isCredentialKey(String key) =>
-      key == _accessTokenKey || key == _refreshTokenKey ||
-      key == 'accessToken' || key == 'refreshToken';
+      key == _accessTokenKey ||
+      key == _refreshTokenKey ||
+      key == 'accessToken' ||
+      key == 'refreshToken';
 
   static bool get _isTestEnv {
     if (_mockStorage != null) return true;
@@ -69,7 +71,9 @@ class SecureStorageService {
         final prefs = await SharedPreferences.getInstance();
         final legacy = prefs.getString(key);
         if (legacy != null && legacy.trim().isNotEmpty && legacy != 'null') {
-          await _storage.write(key: key, value: legacy).timeout(_storageTimeout);
+          await _storage
+              .write(key: key, value: legacy)
+              .timeout(_storageTimeout);
           await prefs.remove(key);
           return legacy.trim();
         }
@@ -163,15 +167,21 @@ class SecureStorageService {
     required String refreshToken,
   }) async {
     await Future.wait([
-        _safeWrite(_accessTokenKey, accessToken),
-        _safeWrite(_refreshTokenKey, refreshToken),
-        _safeWrite('accessToken', accessToken),
-        _safeWrite('refreshToken', refreshToken),
-      ]);
+      _safeWrite(_accessTokenKey, accessToken),
+      _safeWrite(_refreshTokenKey, refreshToken),
+      _safeWrite('accessToken', accessToken),
+      _safeWrite('refreshToken', refreshToken),
+    ]);
 
     debugPrint('[AUTH_PERSISTENCE]');
     debugPrint('accessTokenStored: ${accessToken.isNotEmpty}');
     debugPrint('refreshTokenStored: ${refreshToken.isNotEmpty}');
+  }
+
+  /// Persist the customer identifier when recovering an active in-memory session.
+  static Future<void> saveCustomerId(String customerId) async {
+    final value = customerId.trim();
+    if (value.isNotEmpty) await _safeWrite(_customerIdKey, value);
   }
 
   // Save user data

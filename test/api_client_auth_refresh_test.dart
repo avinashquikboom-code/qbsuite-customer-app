@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quickboom_crm_customer/core/network/api_client.dart';
 import 'package:quickboom_crm_customer/core/network/app_url.dart';
+import 'package:quickboom_crm_customer/core/services/auth_service.dart';
 import 'package:quickboom_crm_customer/core/services/secure_storage_service.dart';
 
 class _ResponseAdapter implements HttpClientAdapter {
@@ -252,31 +253,114 @@ void main() {
     expect(expiredCalls, 0);
   });
 
-  test('an unauthenticated device-token request cannot trigger logout', () async {
-    SecureStorageService.setMockInitialValues({});
-    var expiredCalls = 0;
-    var refreshCalls = 0;
-    ApiClient.onSessionExpired = (_) => expiredCalls++;
-    final client = makeClient(
-      apiAdapter: _ResponseAdapter((_) => _json({'message': 'unauthorized'}, 401)),
-      refreshAdapter: _ResponseAdapter((_) { refreshCalls++; return _json({}, 401); }),
-    );
-    await expectLater(client.dio.delete('/notifications/device-token'), throwsA(isA<DioException>()));
-    expect(refreshCalls, 0);
-    expect(expiredCalls, 0);
-  });
+  test(
+    'an unauthenticated device-token request cannot trigger logout',
+    () async {
+      SecureStorageService.setMockInitialValues({});
+      var expiredCalls = 0;
+      var refreshCalls = 0;
+      ApiClient.onSessionExpired = (_) => expiredCalls++;
+      final client = makeClient(
+        apiAdapter: _ResponseAdapter(
+          (_) => _json({'message': 'unauthorized'}, 401),
+        ),
+        refreshAdapter: _ResponseAdapter((_) {
+          refreshCalls++;
+          return _json({}, 401);
+        }),
+      );
+      await expectLater(
+        client.dio.delete('/notifications/device-token'),
+        throwsA(isA<DioException>()),
+      );
+      expect(refreshCalls, 0);
+      expect(expiredCalls, 0);
+    },
+  );
 
   test('missing refresh token does not clear an existing session', () async {
     final oldAccess = _jwt(expiresAtSeconds: futureExp);
-    SecureStorageService.setMockInitialValues({'access_token': oldAccess, 'customer_id': '7', 'user_role': 'CUSTOMER'});
+    SecureStorageService.setMockInitialValues({
+      'access_token': oldAccess,
+      'customer_id': '7',
+      'user_role': 'CUSTOMER',
+    });
     var expiredCalls = 0;
     ApiClient.onSessionExpired = (_) => expiredCalls++;
     final client = makeClient(
-      apiAdapter: _ResponseAdapter((_) => _json({'message': 'unauthorized'}, 401)),
+      apiAdapter: _ResponseAdapter(
+        (_) => _json({'message': 'unauthorized'}, 401),
+      ),
       refreshAdapter: _ResponseAdapter((_) => _json({}, 401)),
     );
-    await expectLater(client.dio.get('/protected'), throwsA(isA<DioException>()));
+    await expectLater(
+      client.dio.get('/protected'),
+      throwsA(isA<DioException>()),
+    );
     expect(await SecureStorageService.getAccessToken(), oldAccess);
     expect(expiredCalls, 0);
   });
+
+  test(
+    'keeps a live customer session when another package clears shared storage',
+    () async {
+      final oldAccess = _jwt(expiresAtSeconds: futureExp);
+      var protectedCalls = 0;
+      final client = makeClient(
+        apiAdapter: _ResponseAdapter((options) {
+          protectedCalls++;
+          expect(options.headers['Authorization'], 'Bearer $oldAccess');
+          return _json({'ok': true}, 200);
+        }),
+        refreshAdapter: _ResponseAdapter((_) => _json({}, 401)),
+      );
+
+      await client.dio.get('/prime-session');
+      SecureStorageService.setMockInitialValues({});
+
+      final response = await client.dio.get('/works/calendar');
+
+      expect(response.statusCode, 200);
+      expect(protectedCalls, 2);
+      expect(await SecureStorageService.getAccessToken(), oldAccess);
+      expect(await SecureStorageService.getRefreshToken(), oldRefresh);
+      expect(await SecureStorageService.getCustomerId(), '7');
+    },
+  );
+
+  test(
+    'logout revokes this device refresh token without rotating it first',
+    () async {
+      final oldAccess = _jwt(expiresAtSeconds: futureExp);
+      SecureStorageService.setMockInitialValues({
+        'access_token': oldAccess,
+        'refresh_token': oldRefresh,
+        'customer_id': '7',
+        'user_role': 'CUSTOMER',
+      });
+      RequestOptions? logoutRequest;
+      var refreshCalls = 0;
+      final client = makeClient(
+        apiAdapter: _ResponseAdapter((options) {
+          logoutRequest = options;
+          return _json({'success': true}, 200);
+        }),
+        refreshAdapter: _ResponseAdapter((_) {
+          refreshCalls++;
+          return _json({
+            'tokens': {
+              'accessToken': _jwt(expiresAtSeconds: futureExp + 1),
+              'refreshToken': nextRefresh,
+            },
+          }, 200);
+        }),
+      );
+
+      await AuthService(apiClient: client).callBackendLogout();
+
+      expect(logoutRequest?.data, {'refreshToken': oldRefresh});
+      expect(logoutRequest?.extra['__skipAuthRefresh'], isTrue);
+      expect(refreshCalls, 0);
+    },
+  );
 }

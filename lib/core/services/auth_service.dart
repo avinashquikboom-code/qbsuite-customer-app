@@ -253,7 +253,9 @@ class AuthService {
           employeeId: loginResponse.user.employeeId,
           userId: loginResponse.user.id.toString(),
         );
-        await SecureStorageService.saveCrmCategory(loginResponse.user.crmCategory);
+        await SecureStorageService.saveCrmCategory(
+          loginResponse.user.crmCategory,
+        );
         PermissionManager.instance.setPermissions(
           activePerms,
           role: loginResponse.user.role,
@@ -292,7 +294,15 @@ class AuthService {
   // Call backend logout endpoint (safe against network failures or offline mode)
   Future<int?> callBackendLogout() async {
     try {
-      final response = await _apiClient.post(AppUrl.logout);
+      final refreshToken = await SecureStorageService.getRefreshToken();
+      final response = await _apiClient.post(
+        AppUrl.logout,
+        data: {
+          if (refreshToken != null && refreshToken.trim().isNotEmpty)
+            'refreshToken': refreshToken.trim(),
+        },
+        options: Options(extra: {'__skipAuthRefresh': true}),
+      );
       return response.statusCode;
     } catch (e) {
       debugPrint('[LOGOUT] Backend logout errorType=${e.runtimeType}');

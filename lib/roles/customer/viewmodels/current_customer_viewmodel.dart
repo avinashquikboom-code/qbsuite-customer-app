@@ -492,7 +492,10 @@ final customerCalendarActivitiesForMonthProvider =
         throw StateError('Sign in to view your customer calendar.');
       }
       final customerId = await customerIdFuture;
-      if (customerId.isEmpty) {
+      final resolvedCustomerId = customerId.isNotEmpty
+          ? customerId
+          : (apiClient.customerId?.trim() ?? '');
+      if (resolvedCustomerId.isEmpty) {
         throw StateError('Customer account could not be resolved.');
       }
 
@@ -653,7 +656,10 @@ final customerCalendarActivitiesFor7DayWindowProvider =
         throw StateError('Sign in to view your customer calendar.');
       }
       final customerId = await customerIdFuture;
-      if (customerId.isEmpty) {
+      final resolvedCustomerId = customerId.isNotEmpty
+          ? customerId
+          : (apiClient.customerId?.trim() ?? '');
+      if (resolvedCustomerId.isEmpty) {
         throw StateError('Customer account could not be resolved.');
       }
 
@@ -678,13 +684,13 @@ final customerCalendarActivitiesFor7DayWindowProvider =
       final loginState = ref.watch(loginStateProvider);
       final userId =
           loginState.userEmail ?? (loginState.customerId ?? 'UNKNOWN');
-      final customerCode = customerId.startsWith('QB-')
-          ? customerId
-          : 'QB-CUST-${customerId.padLeft(3, '0')}';
+      final customerCode = resolvedCustomerId.startsWith('QB-')
+          ? resolvedCustomerId
+          : 'QB-CUST-${resolvedCustomerId.padLeft(3, '0')}';
 
       debugPrint('[CALENDAR]');
       debugPrint('authenticatedUserId: $userId');
-      debugPrint('customerId: $customerId');
+      debugPrint('customerId: $resolvedCustomerId');
       debugPrint('customerCode: $customerCode');
       debugPrint('selectedDate: $selectedDateStr');
       debugPrint('dateFrom: $dateFromStr');
