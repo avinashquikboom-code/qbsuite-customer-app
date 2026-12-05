@@ -11,6 +11,8 @@ class AppUrl {
   static const String login = '/auth/login';
   static const String loginCustomer = '/mobile/auth/login/customer';
   static const String customerChangePassword = '/auth/customer/change-password';
+  static const String accountDeletionRequest = '/mobile/account-deletion/request';
+  static const String accountDeletionStatus = '/mobile/account-deletion/status';
   static const String loginEmployee = '/mobile/auth/login/employee';
   static const String loginCompanyAdmin = '/mobile/auth/login/company-admin';
   static const String loginSuperAdmin = '/admin/auth/login/super-admin';

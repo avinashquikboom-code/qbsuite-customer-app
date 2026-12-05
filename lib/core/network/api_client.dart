@@ -758,6 +758,7 @@ companyId: ${effectiveCompanyId ?? 'none'}''');
       'WORKSPACE_SUSPENDED',
       'SESSION_REVOKED',
       'REFRESH_TOKEN_REVOKED',
+      'CUSTOMER_ACCOUNT_DELETED',
     };
     return terminalCodes.contains(_responseCode(responseData));
   }
