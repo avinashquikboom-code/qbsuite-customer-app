@@ -7,6 +7,7 @@ import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
 import 'package:quickboom_company_admin/roles/company_admin/models/company_admin_models.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/current_customer_viewmodel.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/customer_subscription_viewmodel.dart';
+import 'package:quickboom_crm_customer/roles/customer/services/customer_document_service.dart';
 import 'package:quickboom_company_admin/roles/company_admin/views/calendar/admin_customer_calendar_view.dart';
 import 'customer_activity_detail_sheet.dart';
 
@@ -21,6 +22,7 @@ class CustomerHomeCustomerCalendarSection extends ConsumerStatefulWidget {
 class _CustomerHomeCustomerCalendarSectionState
     extends ConsumerState<CustomerHomeCustomerCalendarSection> {
   late DateTime _selectedDate;
+  bool _downloadingPdf = false;
 
   @override
   void initState() {
@@ -78,6 +80,42 @@ class _CustomerHomeCustomerCalendarSectionState
         label.contains(filterLower) ||
         title.contains(filterLower) ||
         planName.contains(filterLower);
+  }
+
+  Future<void> _downloadSchedulePdf() async {
+    if (_downloadingPdf) return;
+    setState(() => _downloadingPdf = true);
+    try {
+      final docService = ref.read(customerDocumentServiceProvider);
+      final file = await docService.downloadCalendarSchedulePdf(
+        openAfterDownload: true,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Calendar Schedule PDF downloaded successfully.'),
+          backgroundColor: const Color(0xFF16A34A),
+          action: SnackBarAction(
+            label: 'Share',
+            textColor: Colors.white,
+            onPressed: () {
+              docService.shareCalendarSchedulePdf(file);
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg.isNotEmpty ? msg : 'Failed to download Schedule PDF.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _downloadingPdf = false);
+    }
   }
 
   static String _getMonthName(int month) {
@@ -453,6 +491,48 @@ class _CustomerHomeCustomerCalendarSectionState
               ),
             ),
             const SizedBox(width: 8),
+            InkWell(
+              onTap: _downloadingPdf ? null : _downloadSchedulePdf,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFBBF7D0)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_downloadingPdf)
+                      const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFF16A34A),
+                        ),
+                      )
+                    else
+                      const Icon(
+                        Remix.file_pdf_2_line,
+                        size: 14,
+                        color: Color(0xFF15803D),
+                      ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _downloadingPdf ? 'Generating...' : 'Schedule PDF',
+                      style: GoogleFonts.outfit(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF15803D),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
             InkWell(
               onTap: () {
                 Navigator.push(

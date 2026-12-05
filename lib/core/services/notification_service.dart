@@ -1219,7 +1219,7 @@ class NotificationService with WidgetsBindingObserver {
 
     final workId = payload['workId'];
     if (workId != null && int.tryParse(workId) != null &&
-        (payload['type'] == 'WORK_SUBMITTED' || payload['type'] == 'TASK_COMPLETED')) {
+        (payload['type'] == 'WORK_SUBMITTED' || payload['type'] == 'TASK_COMPLETED' || payload['type'] == 'TASK_STARTED')) {
       navigator.push(MaterialPageRoute(builder: (_) => NotificationsView(initialWorkId: workId)));
       return;
     }

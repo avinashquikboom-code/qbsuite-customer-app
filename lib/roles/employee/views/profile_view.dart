@@ -266,63 +266,126 @@ class ProfileView extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          // Avatar + Edit button row
-          Stack(
-            alignment: Alignment.topRight,
+          // Avatar + Name / Designation / ID in one row, Edit on the right
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Center(
-                child: Container(
-                  width: 84,
-                  height: 84,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [AppColors.primary, Color(0xFF1AA14D)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.25),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                    border: Border.all(color: Colors.white, width: 2.5),
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [AppColors.primary, Color(0xFF1AA14D)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                  child: ClipOval(
-                    child:
-                        (profilePhoto != null && profilePhoto.trim().isNotEmpty)
-                        ? Image.network(
-                            profilePhoto,
-                            width: 84,
-                            height: 84,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) =>
-                                Center(
-                                  child: Text(
-                                    initials.isNotEmpty ? initials : 'EM',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 26,
-                                    ),
-                                  ),
-                                ),
-                          )
-                        : Center(
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.25),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                  border: Border.all(color: Colors.white, width: 2.5),
+                ),
+                child: ClipOval(
+                  child:
+                      (profilePhoto != null && profilePhoto.trim().isNotEmpty)
+                      ? Image.network(
+                          profilePhoto,
+                          width: 64,
+                          height: 64,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) => Center(
                             child: Text(
                               initials.isNotEmpty ? initials : 'EM',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
-                                fontSize: 26,
+                                fontSize: 21,
                               ),
                             ),
                           ),
-                  ),
+                        )
+                      : Center(
+                          child: Text(
+                            initials.isNotEmpty ? initials : 'EM',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 21,
+                            ),
+                          ),
+                        ),
                 ),
               ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              designation,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                color: AppColors.primaryDark,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Text(
+                            empCode,
+                            style: GoogleFonts.outfit(
+                              fontSize: 11.5,
+                              color: const Color(0xFF64748B),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
               // Edit profile chip
               GestureDetector(
                 onTap: () => Navigator.push(
@@ -359,61 +422,6 @@ class ProfileView extends ConsumerWidget {
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          // Employee Name
-          Text(
-            name,
-            style: GoogleFonts.outfit(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          // Designation badge & Employee code pill
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 3.5,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  designation,
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    color: AppColors.primaryDark,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 3.5,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Text(
-                  empCode,
-                  style: GoogleFonts.outfit(
-                    fontSize: 11.5,
-                    color: const Color(0xFF64748B),
-                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -558,9 +566,7 @@ class ProfileView extends ConsumerWidget {
           title: 'Monthly Salary Summary',
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const SalarySummaryView(),
-            ),
+            MaterialPageRoute(builder: (_) => const SalarySummaryView()),
           ),
         ),
       );
@@ -575,9 +581,7 @@ class ProfileView extends ConsumerWidget {
           title: 'Team Attendance & Leaves',
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const TeamAttendanceLeavesView(),
-            ),
+            MaterialPageRoute(builder: (_) => const TeamAttendanceLeavesView()),
           ),
         ),
       );

@@ -100,7 +100,10 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
       case 'LEVEL_APPROVED':
         return Remix.checkbox_circle_line;
       case 'WORK_SUBMITTED':
+      case 'TASK_COMPLETED':
         return Remix.file_check_line;
+      case 'TASK_STARTED':
+        return Remix.play_circle_line;
       case 'PLAN_PURCHASE_SUCCESS':
       case 'PLAN_ACTIVATED':
       case 'SUBSCRIPTION':
@@ -398,7 +401,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
               .read(employeeNotificationProvider.notifier)
               .markAsRead(item['id'].toString());
         }
-        if (ref.read(loginStateProvider).role == UserRole.customer && (item['type'] == 'WORK_SUBMITTED' || item['type'] == 'TASK_COMPLETED')) {
+        if (ref.read(loginStateProvider).role == UserRole.customer && (item['type'] == 'WORK_SUBMITTED' || item['type'] == 'TASK_COMPLETED' || item['type'] == 'TASK_STARTED')) {
           _openWork(item);
         }
       },

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:quickboom_crm_customer/core/network/api_client.dart';
 
 final customerDocumentServiceProvider = Provider<CustomerDocumentService>((
@@ -197,5 +198,55 @@ class CustomerDocumentService {
     }
 
     return file;
+  }
+
+  /// Download the authenticated customer's work calendar schedule PDF
+  Future<File> downloadCalendarSchedulePdf({
+    int? month,
+    int? year,
+    bool openAfterDownload = true,
+  }) async {
+    final queryParams = <String, dynamic>{
+      'month': ?month,
+      'year': ?year,
+    };
+    final bytes = await _apiClient.downloadFileBytes(
+      '/customer/calendar/schedule-pdf',
+      queryParameters: queryParams.isEmpty ? null : queryParams,
+      documentType: 'CALENDAR_SCHEDULE',
+      documentId: 'my-schedule',
+    );
+
+    final dirPath = await _getStorageDirectoryPath();
+    final suffix = (month != null && year != null) ? '_${year}_${month.toString().padLeft(2, '0')}' : '';
+    final filePath = '$dirPath/Work_Calendar_Schedule$suffix.pdf';
+
+    final file = File(filePath);
+    await file.writeAsBytes(bytes, flush: true);
+
+    if (!file.existsSync() || file.lengthSync() == 0) {
+      throw Exception('Failed to save Calendar Schedule PDF.');
+    }
+
+    if (openAfterDownload) {
+      final result = await OpenFilex.open(filePath);
+      if (result.type != ResultType.done) {
+        debugPrint('[CALENDAR_PDF] OpenFilex returned ${result.type}: ${result.message}');
+      }
+    }
+
+    return file;
+  }
+
+  Future<void> shareCalendarSchedulePdf(File file) async {
+    if (!file.existsSync()) {
+      throw Exception('Calendar Schedule PDF file not found.');
+    }
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path, mimeType: 'application/pdf')],
+        text: 'My QB Suite Work Calendar Schedule',
+      ),
+    );
   }
 }

@@ -1,5 +1,9 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:quickboom_crm_customer/core/network/api_client.dart';
 import 'package:quickboom_crm_customer/core/services/subscription_service.dart';
 
@@ -17,6 +21,7 @@ class _CustomerCalendarScreenState extends State<CustomerCalendarScreen> {
   late SubscriptionService subscriptionService;
   List<ActivitySchedule> activities = [];
   bool isLoading = false;
+  bool isDownloadingPdf = false;
 
   @override
   void initState() {
@@ -87,6 +92,59 @@ class _CustomerCalendarScreenState extends State<CustomerCalendarScreen> {
     }
   }
 
+  Future<void> downloadSchedulePdf() async {
+    if (isDownloadingPdf) return;
+    setState(() => isDownloadingPdf = true);
+    try {
+      final bytes = await ApiClient().downloadFileBytes(
+        '/customer/calendar/schedule-pdf',
+        documentType: 'CALENDAR_SCHEDULE',
+        documentId: 'my-schedule',
+      );
+      Directory dir;
+      try {
+        dir = await getApplicationDocumentsDirectory();
+      } catch (_) {
+        dir = await getTemporaryDirectory();
+      }
+      final file = File('${dir.path}/Work_Calendar_Schedule.pdf');
+      await file.writeAsBytes(bytes, flush: true);
+      if (!file.existsSync() || file.lengthSync() == 0) {
+        throw Exception('Failed to save Calendar Schedule PDF.');
+      }
+      await OpenFilex.open(file.path);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Calendar Schedule PDF downloaded successfully.'),
+          backgroundColor: const Color(0xFF16A34A),
+          action: SnackBarAction(
+            label: 'Share',
+            textColor: Colors.white,
+            onPressed: () {
+              SharePlus.instance.share(
+                ShareParams(
+                  files: [XFile(file.path, mimeType: 'application/pdf')],
+                  text: 'My QB Suite Work Calendar Schedule',
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => isDownloadingPdf = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final dateStr =
@@ -95,7 +153,27 @@ class _CustomerCalendarScreenState extends State<CustomerCalendarScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Schedule'),
-        backgroundColor: const Color(0xFF0F766E),
+        backgroundColor: const Color(0xFF16A34A),
+        foregroundColor: Colors.white,
+        actions: [
+          TextButton.icon(
+            onPressed: isDownloadingPdf ? null : downloadSchedulePdf,
+            icon: isDownloadingPdf
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.picture_as_pdf_outlined, color: Colors.white, size: 18),
+            label: Text(
+              isDownloadingPdf ? 'PDF...' : 'Download Schedule PDF',
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
