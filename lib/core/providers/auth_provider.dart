@@ -19,6 +19,14 @@ import '../../roles/employee/viewmodels/team_calendar_viewmodel.dart';
 import '../../roles/employee/viewmodels/employee_calendar_viewmodel.dart';
 import '../../shared/viewmodels/leads_viewmodel.dart';
 import '../../shared/viewmodels/lead_stages_viewmodel.dart';
+import '../../roles/customer/viewmodels/work_viewmodel.dart';
+import '../../roles/customer/viewmodels/customer_profile_viewmodel.dart';
+import '../../roles/customer/viewmodels/current_customer_viewmodel.dart';
+import '../../roles/customer/viewmodels/customer_subscription_viewmodel.dart';
+import '../../roles/customer/viewmodels/customer_ai_studio_viewmodel.dart';
+import '../../roles/customer/viewmodels/payment_viewmodel.dart';
+import '../../roles/customer/viewmodels/social_media_work_viewmodel.dart';
+import '../../roles/customer/views/customer_delete_account_view.dart';
 import '../models/user_role.dart';
 import '../network/api_client.dart';
 import '../services/auth_service.dart';
@@ -764,6 +772,31 @@ class LoginStateNotifier extends Notifier<LoginState> {
       debugPrint('[LOGOUT DEBUG] Provider reset errorType=${e.runtimeType}');
     }
 
+    // 5b. Drop cached customer-side state so nothing of the previous (possibly deleted)
+    // account can be shown to, or reused by, the next login.
+    try {
+      ref.invalidate(workProjectsProvider);
+      ref.invalidate(customerProfileProvider);
+      ref.invalidate(currentCustomerIdProvider);
+      ref.invalidate(currentCustomerNameProvider);
+      ref.invalidate(currentCustomerBusinessProvider);
+      ref.invalidate(currentSubscriptionProvider);
+      ref.invalidate(currentCustomerSubscriptionProvider);
+      ref.invalidate(customerInvoicesProvider);
+      ref.invalidate(customerOrdersProvider);
+      ref.invalidate(customerRenewalStatusProvider);
+      ref.invalidate(customerEffectivePlanProvider);
+      ref.invalidate(customerCalendarSchedulesProvider);
+      ref.invalidate(customerCalendarActivitiesProvider);
+      ref.invalidate(customerCalendarPlanSummaryProvider);
+      ref.invalidate(customerAiWalletProvider);
+      ref.invalidate(paymentsProvider);
+      ref.invalidate(socialMediaWorkProvider);
+      ref.invalidate(accountDeletionStatusProvider);
+    } catch (e) {
+      debugPrint('[LOGOUT DEBUG] Customer provider reset errorType=${e.runtimeType}');
+    }
+
     // 6. Reset Auth State
     state = LoginState(isInitializing: false, isLoggedIn: false);
     debugPrint('[LOGOUT DEBUG]');
@@ -778,7 +811,16 @@ class LoginStateNotifier extends Notifier<LoginState> {
       );
       debugPrint('[LOGOUT DEBUG]');
       debugPrint('Navigation stack cleared: true');
-      AppToast.logoutSuccess();
+      if (reason == 'CUSTOMER_ACCOUNT_DELETED') {
+        // Explain why the user was signed out instead of a generic "logged out" toast.
+        AppToast.error(
+          null,
+          'Your account has been deleted or deactivated. Please contact the administrator for assistance.',
+          title: 'Account Deleted',
+        );
+      } else {
+        AppToast.logoutSuccess();
+      }
     }
   }
 
