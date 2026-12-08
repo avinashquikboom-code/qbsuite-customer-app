@@ -51,6 +51,28 @@ class PlanCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isYearly = billingCycle == SubscriptionBillingCycle.yearly;
     final price = plan.priceFor(billingCycle);
+    final savingsPct = plan.yearlySavingsPercentage;
+    final String? cycleBadgeText = switch (billingCycle) {
+      SubscriptionBillingCycle.monthly => null,
+      SubscriptionBillingCycle.quarterly => '3 Months',
+      SubscriptionBillingCycle.halfYearly => '6 Months',
+      SubscriptionBillingCycle.yearly =>
+        savingsPct > 0 ? 'Save ${savingsPct.toStringAsFixed(0)}%' : '12 Months',
+    };
+    final String? cycleSubtitleText = switch (billingCycle) {
+      SubscriptionBillingCycle.monthly => null,
+      SubscriptionBillingCycle.quarterly =>
+        plan.supportsCycle(SubscriptionBillingCycle.quarterly)
+            ? 'Billed every 3 months'
+            : '3-month cycle (uses monthly rate)',
+      SubscriptionBillingCycle.halfYearly =>
+        plan.supportsCycle(SubscriptionBillingCycle.halfYearly)
+            ? 'Billed every 6 months'
+            : '6-month cycle (uses monthly rate)',
+      SubscriptionBillingCycle.yearly => savingsPct > 0
+          ? '${savingsPct.toStringAsFixed(0)}% off applied — billed yearly'
+          : 'Billed yearly (12 months)',
+    };
     final bool isHighlighted =
         isSelected || isCurrentPlan || plan.isRecommended;
 
@@ -182,7 +204,7 @@ class PlanCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      if (isYearly)
+                      if (cycleBadgeText != null)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -196,7 +218,7 @@ class PlanCard extends StatelessWidget {
                             ),
                           ),
                           child: Text(
-                            'Save 20%',
+                            cycleBadgeText,
                             style: GoogleFonts.outfit(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -239,20 +261,22 @@ class PlanCard extends StatelessWidget {
                     ],
                   ),
 
-                  // Yearly Discount Applied Subtitle
-                  if (isYearly) ...[
+                  // Billing Cycle Subtitle
+                  if (cycleSubtitleText != null) ...[
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        const Icon(
-                          Remix.checkbox_circle_fill,
+                        Icon(
+                          isYearly
+                              ? Remix.checkbox_circle_fill
+                              : Remix.calendar_check_line,
                           size: 13,
                           color: AppColors.primaryDark,
                         ),
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
-                            '20% off applied — billed yearly',
+                            cycleSubtitleText,
                             style: GoogleFonts.outfit(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,

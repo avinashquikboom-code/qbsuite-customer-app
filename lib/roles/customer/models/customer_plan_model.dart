@@ -3,20 +3,82 @@ import '../services/customer_subscription_service.dart';
 
 enum SubscriptionBillingCycle {
   monthly,
+  quarterly,
+  halfYearly,
   yearly;
 
-  String get label =>
-      this == SubscriptionBillingCycle.monthly ? 'Monthly' : 'Yearly';
-  String get priceSuffix =>
-      this == SubscriptionBillingCycle.monthly ? '/ month' : '/ year';
-  String get code =>
-      this == SubscriptionBillingCycle.monthly ? 'MONTHLY' : 'YEARLY';
+  String get label {
+    switch (this) {
+      case SubscriptionBillingCycle.quarterly:
+        return 'Quarterly';
+      case SubscriptionBillingCycle.halfYearly:
+        return 'Half-Yearly';
+      case SubscriptionBillingCycle.yearly:
+        return 'Yearly';
+      case SubscriptionBillingCycle.monthly:
+        return 'Monthly';
+    }
+  }
+
+  String get priceSuffix {
+    switch (this) {
+      case SubscriptionBillingCycle.quarterly:
+        return '/ 3 months';
+      case SubscriptionBillingCycle.halfYearly:
+        return '/ 6 months';
+      case SubscriptionBillingCycle.yearly:
+        return '/ year';
+      case SubscriptionBillingCycle.monthly:
+        return '/ month';
+    }
+  }
+
+  String get code {
+    switch (this) {
+      case SubscriptionBillingCycle.quarterly:
+        return 'QUARTERLY';
+      case SubscriptionBillingCycle.halfYearly:
+        return 'HALF_YEARLY';
+      case SubscriptionBillingCycle.yearly:
+        return 'YEARLY';
+      case SubscriptionBillingCycle.monthly:
+        return 'MONTHLY';
+    }
+  }
+
+  int get durationMonths {
+    switch (this) {
+      case SubscriptionBillingCycle.quarterly:
+        return 3;
+      case SubscriptionBillingCycle.halfYearly:
+        return 6;
+      case SubscriptionBillingCycle.yearly:
+        return 12;
+      case SubscriptionBillingCycle.monthly:
+        return 1;
+    }
+  }
+
+  DateTime addToDate(DateTime start) {
+    final targetMonth = start.month + durationMonths;
+    final y = start.year + ((targetMonth - 1) ~/ 12);
+    final m = ((targetMonth - 1) % 12) + 1;
+    final daysInMonth = DateTime(y, m + 1, 0).day;
+    final d = start.day > daysInMonth ? daysInMonth : start.day;
+    return DateTime(y, m, d, start.hour, start.minute, start.second);
+  }
 
   static SubscriptionBillingCycle fromString(String? value) {
     if (value == null) return SubscriptionBillingCycle.monthly;
     final upper = value.toUpperCase();
     if (upper == 'YEARLY' || upper == 'ANNUAL') {
       return SubscriptionBillingCycle.yearly;
+    }
+    if (upper == 'HALF_YEARLY' || upper == 'HALFYEARLY' || upper == 'HALF-YEARLY') {
+      return SubscriptionBillingCycle.halfYearly;
+    }
+    if (upper == 'QUARTERLY') {
+      return SubscriptionBillingCycle.quarterly;
     }
     return SubscriptionBillingCycle.monthly;
   }
@@ -246,14 +308,16 @@ class SubscriptionPlan {
   final String code;
   final String description;
   final double monthlyPrice;
+  final double? quarterlyPrice;
+  final double? halfYearlyPrice;
   final double yearlyPrice;
   final String currency;
   final List<String> features;
   final bool isRecommended;
   final bool isActive;
-  final int userLimit;
-  final int leadLimit;
-  final int storageLimitBytes;
+  final int? userLimit;
+  final int? leadLimit;
+  final int? storageLimitBytes;
   final PaymentMethodsConfig? paymentMethods;
 
   const SubscriptionPlan({
@@ -263,19 +327,37 @@ class SubscriptionPlan {
     required this.code,
     required this.description,
     required this.monthlyPrice,
+    this.quarterlyPrice,
+    this.halfYearlyPrice,
     required this.yearlyPrice,
     this.currency = 'INR',
     required this.features,
     this.isRecommended = false,
     this.isActive = true,
-    this.userLimit = 5,
-    this.leadLimit = 500,
-    this.storageLimitBytes = 5368709120, // 5GB
+    this.userLimit,
+    this.leadLimit,
+    this.storageLimitBytes,
     this.paymentMethods,
   });
 
-  double priceFor(SubscriptionBillingCycle cycle) =>
-      cycle == SubscriptionBillingCycle.monthly ? monthlyPrice : yearlyPrice;
+  double priceFor(SubscriptionBillingCycle cycle) {
+    switch (cycle) {
+      case SubscriptionBillingCycle.quarterly:
+        return quarterlyPrice ?? (monthlyPrice * 3);
+      case SubscriptionBillingCycle.halfYearly:
+        return halfYearlyPrice ?? (monthlyPrice * 6);
+      case SubscriptionBillingCycle.yearly:
+        return yearlyPrice;
+      case SubscriptionBillingCycle.monthly:
+        return monthlyPrice;
+    }
+  }
+
+  bool supportsCycle(SubscriptionBillingCycle cycle) {
+    if (cycle == SubscriptionBillingCycle.quarterly) return quarterlyPrice != null;
+    if (cycle == SubscriptionBillingCycle.halfYearly) return halfYearlyPrice != null;
+    return true;
+  }
 
   /// Dynamic Yearly Savings Formula:
   /// monthlyEquivalent = monthlyPrice * 12
@@ -307,6 +389,8 @@ class SubscriptionPlan {
     }
 
     final monthly = (json['monthlyPrice'] as num?)?.toDouble() ?? 0.0;
+    final quarterly = (json['quarterlyPrice'] as num?)?.toDouble();
+    final halfYearly = (json['halfYearlyPrice'] as num?)?.toDouble();
     final yearly = (json['yearlyPrice'] as num?)?.toDouble() ?? (monthly * 10);
 
     PaymentMethodsConfig? pmConfig;
@@ -327,20 +411,20 @@ class SubscriptionPlan {
       code: code,
       description: json['description']?.toString() ?? '',
       monthlyPrice: monthly,
+      quarterlyPrice: quarterly,
+      halfYearlyPrice: halfYearly,
       yearlyPrice: yearly,
       currency: json['currency']?.toString() ?? 'INR',
       features: feats,
       isRecommended: json['isRecommended'] == true || code == 'STANDARD',
       isActive: json['isActive'] != false,
-      userLimit: (json['userLimit'] as num?)?.toInt() ?? 5,
-      leadLimit: (json['leadLimit'] as num?)?.toInt() ?? 500,
-      storageLimitBytes:
-          int.tryParse(
-            json['storageLimitBytes']?.toString() ??
-                json['storageLimit']?.toString() ??
-                '',
-          ) ??
-          5368709120,
+      userLimit: (json['userLimit'] as num?)?.toInt(),
+      leadLimit: (json['leadLimit'] as num?)?.toInt(),
+      storageLimitBytes: int.tryParse(
+        json['storageLimitBytes']?.toString() ??
+            json['storageLimit']?.toString() ??
+            '',
+      ),
       paymentMethods: pmConfig,
     );
   }
@@ -352,6 +436,8 @@ class SubscriptionPlan {
     'code': code,
     'description': description,
     'monthlyPrice': monthlyPrice,
+    if (quarterlyPrice != null) 'quarterlyPrice': quarterlyPrice,
+    if (halfYearlyPrice != null) 'halfYearlyPrice': halfYearlyPrice,
     'yearlyPrice': yearlyPrice,
     'currency': currency,
     'features': features,
@@ -383,8 +469,8 @@ class CustomerSubscription {
   final String currency;
   final bool autoRenew;
   final List<String> features;
-  final int userLimit;
-  final int leadLimit;
+  final int? userLimit;
+  final int? leadLimit;
   final String? reminder; // '10_DAYS', '5_DAYS', '1_DAY', 'EXPIRED', or null
   final String? statusMessage;
   final UpcomingPlan? upcomingPlan;
@@ -417,8 +503,8 @@ class CustomerSubscription {
     this.currency = 'INR',
     this.autoRenew = true,
     this.features = const [],
-    this.userLimit = 5,
-    this.leadLimit = 500,
+    this.userLimit,
+    this.leadLimit,
     this.reminder,
     this.statusMessage,
     this.upcomingPlan,
@@ -545,8 +631,8 @@ class CustomerSubscription {
       currency: json['currency']?.toString() ?? 'INR',
       autoRenew: json['autoRenew'] != false,
       features: _featureLabels(json['features']),
-      userLimit: (json['userLimit'] as num?)?.toInt() ?? 5,
-      leadLimit: (json['leadLimit'] as num?)?.toInt() ?? 500,
+      userLimit: (json['userLimit'] as num?)?.toInt(),
+      leadLimit: (json['leadLimit'] as num?)?.toInt(),
       reminder: json['reminder']?.toString(),
       statusMessage: json['statusMessage']?.toString(),
       upcomingPlan: upPlan,

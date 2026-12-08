@@ -31,6 +31,9 @@ class CustomerRenewalStatusBanner extends ConsumerWidget {
   ) {
     final status = renewal.status.toUpperCase();
 
+    // A customer without any subscription has no renewal context to report.
+    if (status == 'NO_SUBSCRIPTION') return const SizedBox.shrink();
+
     if (status == 'BUFFER_PERIOD') {
       return Container(
         margin: const EdgeInsets.only(bottom: 16),
@@ -245,7 +248,9 @@ class CustomerRenewalStatusBanner extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '₹${renewal.originalPlanValue.toStringAsFixed(0)}',
+                    renewal.originalPlanValue > 0
+                        ? '₹${renewal.originalPlanValue.toStringAsFixed(0)}'
+                        : 'Unavailable',
                     style: GoogleFonts.outfit(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -270,7 +275,9 @@ class CustomerRenewalStatusBanner extends ConsumerWidget {
                 ),
                 icon: const Icon(Remix.shopping_bag_3_line, size: 16),
                 label: Text(
-                  'Start New Plan (₹${renewal.originalPlanValue.toStringAsFixed(0)})',
+                  renewal.originalPlanValue > 0
+                      ? 'Start New Plan (₹${renewal.originalPlanValue.toStringAsFixed(0)})'
+                      : 'Start New Plan',
                   style: GoogleFonts.outfit(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,

@@ -144,8 +144,8 @@ class CustomerProposalRecord {
           ? agreedPrice
           : yearlyPrice,
       features: features.map((f) => f.displayLine).toList(),
-      userLimit: userLimit ?? 5,
-      leadLimit: leadLimit ?? 500,
+      userLimit: userLimit,
+      leadLimit: leadLimit,
     );
   }
 }

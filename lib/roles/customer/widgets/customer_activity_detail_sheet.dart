@@ -42,11 +42,213 @@ class _CustomerActivityDetailSheetState
     extends ConsumerState<CustomerActivityDetailSheet> {
   late CustomerCalendarActivity _activity;
   bool _isLoading = false;
+  bool _loadingRequests = false;
+  List<Map<String, dynamic>> _changeRequests = [];
 
   @override
   void initState() {
     super.initState();
     _activity = widget.activity;
+    _loadChangeRequests();
+  }
+
+  Future<void> _loadChangeRequests() async {
+    setState(() => _loadingRequests = true);
+    try {
+      final res = await ref.read(apiClientProvider).get(
+        '/works/change-requests/mine',
+        queryParameters: {'workId': _activity.id},
+      );
+      final raw = res.data;
+      final list = raw is List
+          ? raw
+          : (raw is Map && raw['data'] is List
+              ? raw['data'] as List
+              : (raw is Map && raw['requests'] is List
+                  ? raw['requests'] as List
+                  : <dynamic>[]));
+      if (mounted) {
+        setState(() {
+          _changeRequests = list
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          _loadingRequests = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingRequests = false);
+    }
+  }
+
+  Future<void> _showCustomizationRequestDialog() async {
+    String requestType = 'RESCHEDULE';
+    DateTime? selectedDate;
+    final topicCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
+    bool submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(
+            children: [
+              const Icon(
+                Remix.edit_2_line,
+                color: Color(0xFF16A34A),
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Request Change',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: requestType,
+                  decoration: InputDecoration(
+                    labelText: 'Request Type',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    isDense: true,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'RESCHEDULE', child: Text('Reschedule Date')),
+                    DropdownMenuItem(value: 'CONTENT_EDIT', child: Text('Edit Topic / Caption')),
+                    DropdownMenuItem(value: 'OTHER', child: Text('Other Change')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setDlgState(() => requestType = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                if (requestType == 'RESCHEDULE') ...[
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: dlgCtx,
+                        initialDate: selectedDate ?? DateTime.now().add(const Duration(days: 1)),
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(const Duration(days: 365)),
+                      );
+                      if (picked != null) setDlgState(() => selectedDate = picked);
+                    },
+                    icon: const Icon(Remix.calendar_line, size: 16),
+                    label: Text(
+                      selectedDate == null
+                          ? 'Select Requested Date (Optional)'
+                          : 'Requested: ${selectedDate!.toIso8601String().split('T').first}',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextField(
+                  controller: topicCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Requested Topic / Title (Optional)',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: 'Reason / Details *',
+                    hintText: 'Describe the change you would like...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dlgCtx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final reason = reasonCtrl.text.trim();
+                      if (reason.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please enter a reason for your request.')),
+                        );
+                        return;
+                      }
+                      setDlgState(() => submitting = true);
+                      try {
+                        await ref.read(apiClientProvider).post(
+                          '/works/${_activity.id}/change-requests',
+                          data: {
+                            'requestType': requestType,
+                            'reason': reason,
+                            if (selectedDate != null)
+                              'requestedDate': selectedDate!.toIso8601String().split('T').first,
+                            if (topicCtrl.text.trim().isNotEmpty)
+                              'requestedTopic': topicCtrl.text.trim(),
+                            'idempotencyKey':
+                                'cust-cr-${_activity.id}-${DateTime.now().millisecondsSinceEpoch}',
+                          },
+                        );
+                        if (dlgCtx.mounted) Navigator.pop(dlgCtx);
+                        await _loadChangeRequests();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Change request submitted to Admin.',
+                                style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+                              ),
+                              backgroundColor: const Color(0xFF16A34A),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setDlgState(() => submitting = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Failed to submit request: $e'),
+                              backgroundColor: AppColors.error,
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16A34A)),
+              child: Text(
+                submitting ? 'Submitting...' : 'Submit Request',
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _approveWork() async {
@@ -597,6 +799,150 @@ class _CustomerActivityDetailSheetState
                 ),
               ),
               const SizedBox(height: 10),
+            ],
+
+            // Request Change (Content Calendar Customization Request)
+            if (!isCompleted && !_activity.status.toLowerCase().contains('cancel')) ...[
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _isLoading ? null : _showCustomizationRequestDialog,
+                  icon: const Icon(
+                    Remix.edit_2_line,
+                    size: 16,
+                    color: Color(0xFF16A34A),
+                  ),
+                  label: Text(
+                    'Request Change',
+                    style: GoogleFonts.outfit(
+                      fontWeight: FontWeight.bold,
+                      color: const Color(0xFF16A34A),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Color(0xFF86EFAC)),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // Customization Requests & Admin Responses
+            if (_loadingRequests)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: LinearProgressIndicator(minHeight: 2),
+              )
+            else if (_changeRequests.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'CHANGE REQUESTS (${_changeRequests.length})',
+                      style: GoogleFonts.outfit(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textSecondary,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final req in _changeRequests) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  (req['requestType'] ?? 'CHANGE').toString(),
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    (req['status'] ?? 'PENDING').toString(),
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF15803D),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if ((req['reason'] ?? '').toString().trim().isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                req['reason'].toString(),
+                                style: GoogleFonts.outfit(
+                                  fontSize: 12,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                            if ((req['rejectionReason'] ?? req['adminResponse'] ?? '')
+                                .toString()
+                                .trim()
+                                .isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF0FDF4),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Admin: ${req['rejectionReason'] ?? req['adminResponse']}',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF166534),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
 
             // Customer Review Actions (Approve / Revision)

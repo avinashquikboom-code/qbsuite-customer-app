@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickboom_crm_customer/core/services/razorpay_checkout_service.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/pos_proposal_offer.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_invoice_model.dart';
 import 'package:quickboom_crm_customer/roles/customer/services/customer_subscription_service.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/current_customer_viewmodel.dart';
@@ -63,6 +64,7 @@ Future<void> refreshCustomerPlansData(dynamic ref) async {
     ref.invalidate(customerUpcomingPlanProvider);
     ref.invalidate(customerEffectivePlanProvider);
     ref.invalidate(customerRenewalStatusProvider);
+    ref.invalidate(customerPosProposalProvider);
   } catch (e) {
     debugPrint('[CustomerSubscription] Error during plans data refresh: $e');
   }
@@ -232,6 +234,7 @@ class CustomerOrdersNotifier extends AsyncNotifier<List<CustomerOrder>> {
     String? testPaymentId,
     String? couponCode,
     int? proposalId,
+    int? posProposalId,
   }) async {
     final isProcessing = ref.read(checkoutProcessingProvider);
     if (isProcessing) return null; // Idempotency protection
@@ -256,6 +259,7 @@ class CustomerOrdersNotifier extends AsyncNotifier<List<CustomerOrder>> {
         activationDate: activationDate,
         couponCode: couponCode,
         proposalId: proposalId,
+        posProposalId: posProposalId,
       );
 
       final razorpayOrderId = orderRes['orderId']?.toString();
@@ -323,6 +327,7 @@ class CustomerOrdersNotifier extends AsyncNotifier<List<CustomerOrder>> {
         activationDate: activationDate,
         couponCode: couponCode,
         proposalId: proposalId,
+        posProposalId: posProposalId,
       );
 
       CustomerOrder? newOrder = verifyRes['order'] as CustomerOrder?;
@@ -430,17 +435,9 @@ class CustomerOrdersNotifier extends AsyncNotifier<List<CustomerOrder>> {
           status: SubscriptionStatus.pending,
           billingCycle: billingCycle,
           startDate: activationDate,
-          endDate: activationDate.add(
-            Duration(
-              days: billingCycle == SubscriptionBillingCycle.yearly ? 365 : 30,
-            ),
-          ),
+          endDate: billingCycle.addToDate(activationDate),
           purchaseDate: DateTime.now(),
-          expiryDate: activationDate.add(
-            Duration(
-              days: billingCycle == SubscriptionBillingCycle.yearly ? 365 : 30,
-            ),
-          ),
+          expiryDate: billingCycle.addToDate(activationDate),
           price: plan.priceFor(billingCycle),
           purchasedPrice: plan.priceFor(billingCycle),
           features: plan.features,
@@ -504,6 +501,13 @@ final currentCustomerSubscriptionProvider =
     FutureProvider.autoDispose<CurrentSubscription>((ref) async {
       final service = ref.watch(customerSubscriptionServiceProvider);
       return service.getCurrentSubscriptionDetails();
+    });
+
+/// Admin POS proposal offered to this customer (GET /customer/pos-proposal), or null.
+final customerPosProposalProvider =
+    FutureProvider.autoDispose<PosProposalOffer?>((ref) async {
+      final service = ref.watch(customerSubscriptionServiceProvider);
+      return service.getPosProposalOffer();
     });
 
 /// Installment Renewal & Buffer Period Status Provider (GET /subscriptions/renewal-status)

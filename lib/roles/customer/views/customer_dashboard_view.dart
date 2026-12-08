@@ -7,6 +7,7 @@ import 'package:quickboom_crm_customer/core/providers/auth_provider.dart';
 import 'package:quickboom_crm_customer/core/services/permission_manager.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/customer_subscription_viewmodel.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/customer_app_drawer.dart';
 import 'package:quickboom_crm_customer/core/services/notification_service.dart';
 import 'customer_trending_view.dart';
@@ -29,6 +30,9 @@ class CustomerDashboardView extends ConsumerStatefulWidget {
 class _CustomerDashboardViewState extends ConsumerState<CustomerDashboardView>
     with WidgetsBindingObserver {
   late int _currentIndex;
+  // After login, a customer without an active paid subscription lands on Plans
+  // once per session (login itself is never blocked by subscription state).
+  bool _noPlanLandingHandled = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
@@ -89,6 +93,23 @@ class _CustomerDashboardViewState extends ConsumerState<CustomerDashboardView>
   @override
   Widget build(BuildContext context) {
     final perms = ref.watch(permissionManagerProvider);
+    ref.listen<AsyncValue<CustomerSubscription?>>(currentSubscriptionProvider, (
+      _,
+      next,
+    ) {
+      if (_noPlanLandingHandled || !next.hasValue || next.isLoading) return;
+      _noPlanLandingHandled = true;
+      final sub = next.value;
+      final hasActivePlan = sub != null && sub.isActive;
+      if (!hasActivePlan &&
+          widget.initialTabIndex == 0 &&
+          _currentIndex == 0 &&
+          ref
+              .read(permissionManagerProvider)
+              .customerCan('CUSTOMER_PLANS', 'VIEW')) {
+        _navigateToTab(1);
+      }
+    });
     final tabs =
         <
           ({

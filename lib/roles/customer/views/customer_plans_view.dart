@@ -8,6 +8,8 @@ import 'package:quickboom_crm_customer/roles/customer/widgets/billing_cycle_togg
 import 'package:quickboom_crm_customer/roles/customer/widgets/checkout_bottom_sheet.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/current_plan_card.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/plan_card.dart';
+import 'package:quickboom_crm_customer/roles/customer/widgets/pos_proposal_offer_card.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/pos_proposal_offer.dart';
 import 'package:quickboom_crm_customer/roles/customer/views/custom_plan_builder_view.dart';
 import 'package:quickboom_crm_customer/core/services/permission_manager.dart';
 
@@ -24,6 +26,10 @@ class CustomerPlansView extends ConsumerStatefulWidget {
 class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
     with WidgetsBindingObserver {
   bool _userPickedPlan = false;
+  // The proposed (pending) subscription's billing cycle is preselected once,
+  // until the customer picks a cycle themselves.
+  bool _userPickedCycle = false;
+  bool _proposedCyclePreselected = false;
 
   @override
   void initState() {
@@ -132,6 +138,33 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
     final selectedPlanCode = ref.watch(selectedPlanCodeProvider);
     final plansAsync = ref.watch(plansProvider);
     final subAsync = ref.watch(currentSubscriptionProvider);
+    final posOffer = ref.watch(customerPosProposalProvider).asData?.value;
+    // An unpaid Admin POS proposal takes priority: preselect its billing cycle once.
+    final proposalCycle = posOffer != null && posOffer.payable ? posOffer.billingCycle : null;
+    if (!_userPickedCycle && !_proposedCyclePreselected && proposalCycle != null) {
+      _proposedCyclePreselected = true;
+      if (proposalCycle != selectedCycle) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _userPickedCycle) return;
+          ref.read(selectedBillingCycleProvider.notifier).select(proposalCycle);
+        });
+      }
+    }
+    final proposedSub = subAsync.asData?.value;
+    if (!_userPickedCycle &&
+        !_proposedCyclePreselected &&
+        proposedSub != null &&
+        proposedSub.isPending) {
+      _proposedCyclePreselected = true;
+      if (proposedSub.billingCycle != selectedCycle) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _userPickedCycle) return;
+          ref
+              .read(selectedBillingCycleProvider.notifier)
+              .select(proposedSub.billingCycle);
+        });
+      }
+    }
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBg,
@@ -169,6 +202,13 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 0. Admin POS proposal for this customer (saved proposal snapshot)
+              if (posOffer != null && !posOffer.isPaid)
+                PosProposalOfferCard(
+                  offer: posOffer,
+                  onContinueToPayment: () => _payPosProposal(posOffer),
+                ),
+
               // 1. Current Active Plan Banner
               subAsync.when(
                 data: (sub) => CurrentPlanCard(
@@ -317,6 +357,7 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                     selectedCycle: selectedCycle,
                     maxSavingsPercentage: maxSavings > 0 ? maxSavings : 16.0,
                     onCycleChanged: (cycle) {
+                      _userPickedCycle = true;
                       ref
                           .read(selectedBillingCycleProvider.notifier)
                           .select(cycle);
@@ -326,6 +367,7 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                 loading: () => BillingCycleToggle(
                   selectedCycle: selectedCycle,
                   onCycleChanged: (cycle) {
+                    _userPickedCycle = true;
                     ref
                         .read(selectedBillingCycleProvider.notifier)
                         .select(cycle);
@@ -334,6 +376,7 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                 error: (err, stack) => BillingCycleToggle(
                   selectedCycle: selectedCycle,
                   onCycleChanged: (cycle) {
+                    _userPickedCycle = true;
                     ref
                         .read(selectedBillingCycleProvider.notifier)
                         .select(cycle);
@@ -454,6 +497,21 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
         ),
       ),
     );
+  }
+
+  Future<void> _payPosProposal(PosProposalOffer offer) async {
+    final plan = offer.toCheckoutPlan();
+    final cycle = offer.billingCycle;
+    if (plan == null || cycle == null) return;
+    final order = await CheckoutBottomSheet.show(
+      context: context,
+      plan: plan,
+      cycle: cycle,
+      posProposalId: offer.proposalId,
+    );
+    if (order != null && mounted) {
+      await refreshCustomerPlansData(ref);
+    }
   }
 
   Widget _buildCustomPlanCard(BuildContext context) {

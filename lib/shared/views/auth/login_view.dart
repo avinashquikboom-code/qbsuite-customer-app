@@ -846,6 +846,16 @@ class _LoginViewState extends ConsumerState<LoginView> {
 
     if (!mounted) return;
 
+    final bool mustChangePassword =
+        user?['mustChangePassword'] == true ||
+        payload['mustChangePassword'] == true;
+    if (parsedRole == UserRole.customer && mustChangePassword) {
+      await _promptCustomerPasswordChange(
+        currentPassword: _passwordController.text,
+      );
+      if (!mounted) return;
+    }
+
     switch (parsedRole) {
       case UserRole.customer:
         Navigator.pushAndRemoveUntil(
@@ -873,6 +883,148 @@ class _LoginViewState extends ConsumerState<LoginView> {
         );
         break;
     }
+  }
+
+  Future<void> _promptCustomerPasswordChange({
+    required String currentPassword,
+  }) async {
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    bool obscureNew = true;
+    bool obscureConfirm = true;
+    bool saving = false;
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: const Text('Change Temporary Password'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Your password was reset by an administrator. Please set a new personal password to continue.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: newCtrl,
+                    obscureText: obscureNew,
+                    decoration: InputDecoration(
+                      labelText: 'New Password',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureNew ? Icons.visibility_off : Icons.visibility,
+                        ),
+                        onPressed: () =>
+                            setDialogState(() => obscureNew = !obscureNew),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: confirmCtrl,
+                    obscureText: obscureConfirm,
+                    decoration: InputDecoration(
+                      labelText: 'Confirm New Password',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureConfirm
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () => setDialogState(
+                          () => obscureConfirm = !obscureConfirm,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (errorText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      errorText!,
+                      style: const TextStyle(color: Colors.red, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final pwd = newCtrl.text;
+                        final conf = confirmCtrl.text;
+                        if (pwd.length < 6) {
+                          setDialogState(
+                            () => errorText =
+                                'Password must be at least 6 characters.',
+                          );
+                          return;
+                        }
+                        if (pwd != conf) {
+                          setDialogState(
+                            () => errorText = 'Passwords do not match.',
+                          );
+                          return;
+                        }
+                        setDialogState(() {
+                          saving = true;
+                          errorText = null;
+                        });
+                        try {
+                          await ref
+                              .read(apiClientProvider)
+                              .post(
+                                AppUrl.customerChangePassword,
+                                data: {
+                                  'currentPassword': currentPassword,
+                                  'newPassword': pwd,
+                                },
+                              );
+                          if (dialogCtx.mounted) {
+                            Navigator.of(dialogCtx).pop();
+                          }
+                          if (mounted) {
+                            AppToast.success(
+                              context,
+                              'Password updated successfully.',
+                            );
+                          }
+                        } on DioException catch (e) {
+                          final data = e.response?.data;
+                          setDialogState(() {
+                            saving = false;
+                            errorText = data is Map
+                                ? data['message']?.toString() ??
+                                      'Unable to update password.'
+                                : 'Unable to update password.';
+                          });
+                        } catch (_) {
+                          setDialogState(() {
+                            saving = false;
+                            errorText = 'Unable to update password.';
+                          });
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Update Password'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    newCtrl.dispose();
+    confirmCtrl.dispose();
   }
 
   void _handleDioError(DioException e, {required String defaultMsg}) {
@@ -929,15 +1081,22 @@ class _LoginViewState extends ConsumerState<LoginView> {
     // 2. 401 Unauthorized: INCORRECT PASSWORD / INVALID CREDENTIALS
     // DO NOT show Access Restricted error for incorrect passwords!
     if (statusCode == 401) {
+      final code = responseData is Map ? responseData['code']?.toString() : null;
       final invalidCredMsg = msg.isNotEmpty
-          ? (msg.toLowerCase().contains('invalid credentials') &&
+          ? (msg.toLowerCase() == 'invalid credentials' &&
                     _currentRole == MobileUserRole.customer
-                ? 'Invalid credentials. If this account was created from a lead, use Forgot Password to set your password first.'
+                ? 'Incorrect email/mobile number or password.'
                 : msg)
           : (_usesPassword
                 ? 'Invalid email/ID or password. Please try again.'
                 : 'Invalid credentials or OTP. Please try again.');
-      AppToast.error(context, invalidCredMsg, title: 'Login Failed');
+      AppToast.error(
+        context,
+        invalidCredMsg,
+        title: code == 'PASSWORD_NOT_SET'
+            ? 'Set Up Your Password'
+            : 'Login Failed',
+      );
       return;
     }
 

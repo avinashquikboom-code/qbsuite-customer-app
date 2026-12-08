@@ -11,6 +11,7 @@ import 'package:quickboom_crm_customer/core/network/api_client.dart';
 import 'package:quickboom_crm_customer/core/network/app_url.dart';
 import 'package:quickboom_crm_customer/core/services/secure_storage_service.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/pos_proposal_offer.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_invoice_model.dart';
 
 final customerSubscriptionServiceProvider =
@@ -969,6 +970,7 @@ class CustomerSubscriptionService {
     DateTime? activationDate,
     String? couponCode,
     int? proposalId,
+    int? posProposalId,
   }) async {
     // Ensure credentials from secure storage are loaded into memory
     final storedToken = await SecureStorageService.getAccessToken();
@@ -1010,6 +1012,7 @@ class CustomerSubscriptionService {
       if (couponCode != null && couponCode.trim().isNotEmpty)
         'couponCode': couponCode.trim(),
       'proposalId': ?proposalId,
+      'posProposalId': ?posProposalId,
     };
 
     debugPrint('==================================================');
@@ -1081,6 +1084,7 @@ class CustomerSubscriptionService {
     DateTime? activationDate,
     String? couponCode,
     int? proposalId,
+    int? posProposalId,
   }) async {
     if (_apiClient == null ||
         _apiClient.token == null ||
@@ -1101,6 +1105,7 @@ class CustomerSubscriptionService {
       if (couponCode != null && couponCode.trim().isNotEmpty)
         'couponCode': couponCode.trim(),
       'proposalId': ?proposalId,
+      'posProposalId': ?posProposalId,
     };
 
     debugPrint('==================================================');
@@ -1548,6 +1553,23 @@ class CustomerSubscriptionService {
       );
     }
     return [];
+  }
+
+  /// Admin POS proposal offered to the authenticated customer, or null.
+  Future<PosProposalOffer?> getPosProposalOffer() async {
+    final client = _apiClient;
+    if (client == null) throw Exception('Authentication required.');
+    final response = await client.get(
+      '/customer/pos-proposal',
+      queryParameters: {'_ts': DateTime.now().millisecondsSinceEpoch},
+    );
+    dynamic raw = response.data;
+    // Unwrap {data: ...} envelopes (service + global response wrapper).
+    while (raw is Map && raw['proposalId'] == null && raw.containsKey('data')) {
+      raw = raw['data'];
+    }
+    if (raw is! Map) return null;
+    return PosProposalOffer.fromJson(Map<String, dynamic>.from(raw));
   }
 
   /// Fetch proposals sent to the authenticated customer

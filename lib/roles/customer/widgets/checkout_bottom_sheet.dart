@@ -19,6 +19,10 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
   final SubscriptionPlan plan;
   final SubscriptionBillingCycle initialCycle;
   final int? proposalId;
+
+  /// Admin POS proposal being paid: the billing cycle, amount and discount come
+  /// from the saved proposal, so cycle, advance and coupon choices are hidden.
+  final int? posProposalId;
   final void Function(CustomerOrder order)? onOrderSuccess;
 
   const CheckoutBottomSheet({
@@ -26,6 +30,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
     required this.plan,
     required this.initialCycle,
     this.proposalId,
+    this.posProposalId,
     this.onOrderSuccess,
   });
 
@@ -34,6 +39,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
     required SubscriptionPlan plan,
     required SubscriptionBillingCycle cycle,
     int? proposalId,
+    int? posProposalId,
     void Function(CustomerOrder order)? onOrderSuccess,
   }) {
     return showModalBottomSheet<CustomerOrder>(
@@ -44,6 +50,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
         plan: plan,
         initialCycle: cycle,
         proposalId: proposalId,
+        posProposalId: posProposalId,
         onOrderSuccess: onOrderSuccess,
       ),
     );
@@ -70,6 +77,8 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
   Map<String, dynamic>? _couponQuote;
   bool _applyingCoupon = false;
 
+  bool get _isPosProposal => widget.posProposalId != null;
+
   @override
   void initState() {
     super.initState();
@@ -93,7 +102,9 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
       final planPm = widget.plan.paymentMethods;
       final onlineEnabled = planPm != null ? planPm.online : config.online;
-      final offlineEnabled = planPm != null ? planPm.offline : config.offline;
+      final offlineEnabled = _isPosProposal
+          ? false
+          : (planPm != null ? planPm.offline : config.offline);
 
       debugPrint('[PAYMENT] Selected Plan: ${widget.plan.name} (${widget.plan.code})');
       debugPrint('[PAYMENT] Online Payment Enabled: $onlineEnabled');
@@ -192,6 +203,15 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
       AppToast.error(
         context,
         'Online payment is currently disabled.',
+        title: 'Payment Unavailable',
+      );
+      return;
+    }
+
+    if (_isPosProposal && Platform.isIOS) {
+      AppToast.error(
+        context,
+        'Proposal payments cannot be completed through the App Store. Please contact your account manager for a payment link.',
         title: 'Payment Unavailable',
       );
       return;
@@ -296,6 +316,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
               paymentOption: _paymentOption,
               couponCode: _couponQuote?['couponCode']?.toString(),
               proposalId: widget.proposalId,
+              posProposalId: widget.posProposalId,
             );
 
         if (!mounted) return;
@@ -536,7 +557,9 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                               ),
                             ),
                             Text(
-                              '${widget.plan.userLimit} Users Included • ${_cycle.label}',
+                              widget.plan.userLimit != null
+                                  ? '${widget.plan.userLimit} Users Included • ${_cycle.label}'
+                                  : _cycle.label,
                               style: GoogleFonts.outfit(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -553,113 +576,73 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                 const SizedBox(height: 18),
 
                 // Billing Cycle Selector Pill inside Checkout
+                if (!_isPosProposal)
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: AppColors.pillBg,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Row(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: _isProcessing
-                              ? null
-                              : () => setState(() {
-                                  _cycle = SubscriptionBillingCycle.monthly;
-                                  _couponQuote = null;
-                                }),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _cycle == SubscriptionBillingCycle.monthly
-                                  ? Colors.white
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(9),
-                              boxShadow:
-                                  _cycle == SubscriptionBillingCycle.monthly
-                                  ? [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.05,
-                                        ),
-                                        blurRadius: 4,
+                      SubscriptionBillingCycle.monthly,
+                      if (widget.plan.quarterlyPrice != null)
+                        SubscriptionBillingCycle.quarterly,
+                      if (widget.plan.halfYearlyPrice != null)
+                        SubscriptionBillingCycle.halfYearly,
+                      SubscriptionBillingCycle.yearly,
+                    ].map((cycleOption) {
+                      final selected = _cycle == cycleOption;
+                      return GestureDetector(
+                        onTap: _isProcessing
+                            ? null
+                            : () => setState(() {
+                                _cycle = cycleOption;
+                                _couponQuote = null;
+                              }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected ? Colors.white : Colors.transparent,
+                            borderRadius: BorderRadius.circular(9),
+                            boxShadow: selected
+                                ? [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.05,
                                       ),
-                                    ]
-                                  : [],
-                            ),
-                            child: Center(
-                              child: Text(
-                                'Monthly (₹${_formatPrice(widget.plan.monthlyPrice)})',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 12,
-                                  fontWeight:
-                                      _cycle == SubscriptionBillingCycle.monthly
-                                      ? FontWeight.bold
-                                      : FontWeight.w500,
-                                  color:
-                                      _cycle == SubscriptionBillingCycle.monthly
-                                      ? AppColors.primaryDark
-                                      : AppColors.textSecondary,
-                                ),
-                              ),
+                                      blurRadius: 4,
+                                    ),
+                                  ]
+                                : [],
+                          ),
+                          child: Text(
+                            '${cycleOption.label} (₹${_formatPrice(widget.plan.priceFor(cycleOption))})',
+                            style: GoogleFonts.outfit(
+                              fontSize: 12,
+                              fontWeight: selected
+                                  ? FontWeight.bold
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? AppColors.primaryDark
+                                  : AppColors.textSecondary,
                             ),
                           ),
                         ),
-                      ),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: _isProcessing
-                              ? null
-                              : () => setState(() {
-                                  _cycle = SubscriptionBillingCycle.yearly;
-                                  _couponQuote = null;
-                                }),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: _cycle == SubscriptionBillingCycle.yearly
-                                  ? Colors.white
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(9),
-                              boxShadow:
-                                  _cycle == SubscriptionBillingCycle.yearly
-                                  ? [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.05,
-                                        ),
-                                        blurRadius: 4,
-                                      ),
-                                    ]
-                                  : [],
-                            ),
-                            child: Center(
-                              child: Text(
-                                'Yearly (₹${_formatPrice(widget.plan.yearlyPrice)})',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 12,
-                                  fontWeight:
-                                      _cycle == SubscriptionBillingCycle.yearly
-                                      ? FontWeight.bold
-                                      : FontWeight.w500,
-                                  color:
-                                      _cycle == SubscriptionBillingCycle.yearly
-                                      ? AppColors.primaryDark
-                                      : AppColors.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                      );
+                    }).toList(),
                   ),
                 ),
 
                 const SizedBox(height: 18),
 
                 // Payment Option Selector (Full 100% vs 50% Advance)
+                if (!_isPosProposal) ...[
                 Text(
                   'Payment Option',
                   style: GoogleFonts.outfit(
@@ -847,6 +830,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                     ),
                   ),
                 ],
+                ],
 
                 const SizedBox(height: 18),
 
@@ -915,6 +899,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
                 const SizedBox(height: 18),
 
+                if (!_isPosProposal)
                 TextField(
                   controller: _couponController,
                   textCapitalization: TextCapitalization.characters,
