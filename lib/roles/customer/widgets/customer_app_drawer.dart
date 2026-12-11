@@ -8,7 +8,7 @@ import 'package:quickboom_crm_customer/core/providers/auth_provider.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/viewmodels.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/lead_stages_viewmodel.dart';
-import 'package:quickboom_company_admin/roles/company_admin/views/calendar/admin_customer_calendar_view.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/views/calendar/admin_customer_calendar_view.dart';
 import 'package:quickboom_crm_customer/roles/customer/views/views.dart';
 import 'package:quickboom_crm_customer/roles/employee/views/notifications_view.dart';
 

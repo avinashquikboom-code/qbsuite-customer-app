@@ -9,7 +9,7 @@ import 'package:remixicon/remixicon.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/current_customer_viewmodel.dart';
-import 'package:quickboom_company_admin/roles/company_admin/views/calendar/admin_customer_calendar_view.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/views/calendar/admin_customer_calendar_view.dart';
 import '../models/marketing_banner_model.dart';
 import '../viewmodels/customer_marketing_viewmodel.dart';
 

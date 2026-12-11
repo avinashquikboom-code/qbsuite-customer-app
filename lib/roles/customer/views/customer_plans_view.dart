@@ -1,3 +1,5 @@
+import 'package:quickboom_crm_customer/roles/customer/viewmodels/proposal_viewmodel.dart';
+import 'package:quickboom_crm_customer/roles/customer/views/customer_proposals_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -139,6 +141,14 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
     final plansAsync = ref.watch(plansProvider);
     final subAsync = ref.watch(currentSubscriptionProvider);
     final posOffer = ref.watch(customerPosProposalProvider).asData?.value;
+    // Latest unpaid proposal sent from the CRM lead (newest first).
+    final latestProposal =
+        ref.watch(customerProposalsProvider).asData?.value.firstOrNull;
+    final crmProposal = (posOffer == null || posOffer.isPaid) &&
+            latestProposal != null &&
+            !latestProposal.alreadyPaid
+        ? latestProposal
+        : null;
     // An unpaid Admin POS proposal takes priority: preselect its billing cycle once.
     final proposalCycle = posOffer != null && posOffer.payable ? posOffer.billingCycle : null;
     if (!_userPickedCycle && !_proposedCyclePreselected && proposalCycle != null) {
@@ -207,6 +217,27 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                 PosProposalOfferCard(
                   offer: posOffer,
                   onContinueToPayment: () => _payPosProposal(posOffer),
+                ),
+
+              if (crmProposal != null)
+                Card(
+                  color: Colors.white,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  child: ListTile(
+                    title: Text(
+                      'Proposed for you: ${crmProposal.planName}',
+                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      '₹${crmProposal.agreedPrice.toStringAsFixed(0)} • Tap to view and pay',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const CustomerProposalsView(),
+                      ),
+                    ),
+                  ),
                 ),
 
               // 1. Current Active Plan Banner

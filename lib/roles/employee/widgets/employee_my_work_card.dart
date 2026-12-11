@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
-import 'package:quickboom_company_admin/roles/company_admin/models/company_admin_models.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/models/company_admin_models.dart';
 import 'package:quickboom_crm_customer/roles/employee/widgets/employee_activity_detail_sheet.dart';
 
 /// Formats date to '08 Sep 2026' style

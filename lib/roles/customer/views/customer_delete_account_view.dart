@@ -118,7 +118,7 @@ class _CustomerDeleteAccountViewState
     if (!_confirmed || _busy) return;
     setState(() => _busy = true);
     try {
-      await ref.read(apiClientProvider).post(
+      final res = await ref.read(apiClientProvider).post(
         AppUrl.accountDeletionRequest,
         data: {
           'confirmed': true,
@@ -126,6 +126,13 @@ class _CustomerDeleteAccountViewState
         },
       );
       if (!mounted) return;
+      final body = res.data;
+      final data = body is Map ? body['data'] : null;
+      final request = data is Map ? data['request'] : null;
+      if (request is! Map || request['id'] == null) {
+        AppToast.error(context, 'Request could not be confirmed by server. Please try again.');
+        return;
+      }
       ref.invalidate(accountDeletionStatusProvider);
       AppToast.success(
         context,

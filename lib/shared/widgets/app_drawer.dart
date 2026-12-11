@@ -1,4 +1,4 @@
-import 'package:quickboom_company_admin/roles/company_admin/views/customers/admin_customers_view.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/views/customers/admin_customers_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';

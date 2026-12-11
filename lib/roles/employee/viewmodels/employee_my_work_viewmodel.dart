@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickboom_crm_customer/core/network/api_client.dart';
 import 'package:quickboom_crm_customer/core/network/app_url.dart';
-import 'package:quickboom_company_admin/roles/company_admin/models/company_admin_models.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/models/company_admin_models.dart';
 import 'package:quickboom_crm_customer/roles/employee/viewmodels/employee_calendar_viewmodel.dart';
 
 enum MyWorkFilter { today, upcoming, completed, date }

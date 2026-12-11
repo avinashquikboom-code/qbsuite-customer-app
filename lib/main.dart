@@ -15,7 +15,7 @@ import 'package:quickboom_crm_customer/shared/views/auth/login_view.dart';
 import 'package:quickboom_crm_customer/shared/views/onboarding_view.dart';
 
 import 'package:quickboom_crm_customer/roles/employee/views/dashboard_view.dart';
-import 'package:quickboom_company_admin/roles/company_admin/views/company_admin_main_view.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/views/company_admin_main_view.dart';
 import 'package:quickboom_crm_customer/roles/customer/views/customer_dashboard_view.dart';
 import 'package:quickboom_crm_customer/roles/employee/routes/employee_routes.dart';
 import 'package:quickboom_crm_customer/core/services/notification_service.dart';

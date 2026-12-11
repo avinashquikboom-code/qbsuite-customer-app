@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:quickboom_company_admin/roles/company_admin/models/company_admin_models.dart';
-import 'package:quickboom_company_admin/roles/company_admin/models/team_model.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/models/company_admin_models.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/models/team_model.dart';
 import 'package:quickboom_crm_customer/roles/employee/services/employee_ssm_service.dart';
 
 class TeamCalendarState {

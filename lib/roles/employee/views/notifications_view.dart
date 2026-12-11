@@ -19,7 +19,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:quickboom_crm_customer/core/network/api_client.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/customer_activity_detail_sheet.dart';
-import 'package:quickboom_company_admin/roles/company_admin/models/company_admin_models.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/models/company_admin_models.dart';
 
 
 

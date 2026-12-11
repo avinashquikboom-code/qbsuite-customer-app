@@ -1,3 +1,4 @@
+import 'package:quickboom_crm_customer/roles/customer/views/customer_plans_view.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1219,8 +1220,18 @@ class NotificationService with WidgetsBindingObserver {
 
     final workId = payload['workId'];
     if (workId != null && int.tryParse(workId) != null &&
-        (payload['type'] == 'WORK_SUBMITTED' || payload['type'] == 'TASK_COMPLETED' || payload['type'] == 'TASK_STARTED')) {
+        (payload['type'] == 'WORK_SUBMITTED' ||
+            payload['type'] == 'TASK_COMPLETED' ||
+            payload['type'] == 'TASK_STARTED' ||
+            (payload['type'] ?? '').startsWith('CALENDAR_SCHEDULE_'))) {
       navigator.push(MaterialPageRoute(builder: (_) => NotificationsView(initialWorkId: workId)));
+      return;
+    }
+
+    if (payload['screen'] == 'subscription_details') {
+      navigator.push(
+        MaterialPageRoute(builder: (_) => const CustomerPlansView()),
+      );
       return;
     }
 

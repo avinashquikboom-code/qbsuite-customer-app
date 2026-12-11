@@ -1229,13 +1229,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.7.0"
-  quickboom_company_admin:
-    dependency: "direct main"
-    description:
-      path: "../company_admin_app"
-      relative: true
-    source: path
-    version: "1.0.2+6"
   razorpay_flutter:
     dependency: "direct main"
     description:

@@ -44,8 +44,6 @@ dependencies:
   local_auth: ^2.3.0
   share_plus: ^13.3.0
   intl: ^0.20.3
-  quickboom_company_admin:
-    path: ../company_admin_app
 
   material_ui: any
 dev_dependencies:

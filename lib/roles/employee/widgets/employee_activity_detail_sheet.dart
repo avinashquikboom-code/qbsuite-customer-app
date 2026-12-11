@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
-import 'package:quickboom_company_admin/roles/company_admin/models/company_admin_models.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/models/company_admin_models.dart';
 import 'package:quickboom_crm_customer/core/services/permission_manager.dart';
 import 'package:quickboom_crm_customer/roles/employee/viewmodels/employee_calendar_viewmodel.dart';
 import 'package:quickboom_crm_customer/roles/employee/viewmodels/employee_my_work_viewmodel.dart';

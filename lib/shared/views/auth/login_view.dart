@@ -23,7 +23,7 @@ import 'package:quickboom_crm_customer/shared/widgets/auth/secure_login_card.dar
 import 'package:quickboom_crm_customer/shared/widgets/auth/secure_verification_card.dart';
 import 'package:quickboom_crm_customer/shared/widgets/auth/otp_input_field.dart';
 import 'package:quickboom_crm_customer/roles/employee/views/dashboard_view.dart';
-import 'package:quickboom_company_admin/roles/company_admin/views/company_admin_main_view.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/views/company_admin_main_view.dart';
 import 'package:quickboom_crm_customer/roles/customer/views/customer_dashboard_view.dart';
 
 import 'package:quickboom_crm_customer/roles/employee/viewmodels/employee_attendance_viewmodel.dart';
@@ -850,10 +850,16 @@ class _LoginViewState extends ConsumerState<LoginView> {
         user?['mustChangePassword'] == true ||
         payload['mustChangePassword'] == true;
     if (parsedRole == UserRole.customer && mustChangePassword) {
-      await _promptCustomerPasswordChange(
+      final changed = await _promptCustomerPasswordChange(
         currentPassword: _passwordController.text,
       );
       if (!mounted) return;
+      // Changing the password ends every session, so sign in again with the new one.
+      if (changed) {
+        await ref.read(loginStateProvider.notifier).logout();
+        _passwordController.clear();
+        return;
+      }
     }
 
     switch (parsedRole) {
@@ -885,7 +891,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
     }
   }
 
-  Future<void> _promptCustomerPasswordChange({
+  Future<bool> _promptCustomerPasswordChange({
     required String currentPassword,
   }) async {
     final newCtrl = TextEditingController();
@@ -893,6 +899,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
     bool obscureNew = true;
     bool obscureConfirm = true;
     bool saving = false;
+    bool changed = false;
     String? errorText;
 
     await showDialog<void>(
@@ -991,13 +998,14 @@ class _LoginViewState extends ConsumerState<LoginView> {
                                   'newPassword': pwd,
                                 },
                               );
+                          changed = true;
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();
                           }
                           if (mounted) {
                             AppToast.success(
                               context,
-                              'Password updated successfully.',
+                              'Password updated. Please sign in with your new password.',
                             );
                           }
                         } on DioException catch (e) {
@@ -1025,6 +1033,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
     );
     newCtrl.dispose();
     confirmCtrl.dispose();
+    return changed;
   }
 
   void _handleDioError(DioException e, {required String defaultMsg}) {

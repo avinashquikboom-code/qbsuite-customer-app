@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:quickboom_company_admin/roles/company_admin/models/company_admin_models.dart';
+import 'package:quickboom_crm_customer/roles/company_admin/models/company_admin_models.dart';
 
 class CalendarActivityLegend extends StatelessWidget {
   final List<CustomerCalendarActivity> activities;
