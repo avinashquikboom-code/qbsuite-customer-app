@@ -1,5 +1,5 @@
 import '../views/customers/admin_customers_view.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../views/views.dart';
 
 /// Centralized route definitions for Company Admin workspace.
