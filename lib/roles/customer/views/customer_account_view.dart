@@ -153,7 +153,7 @@ class CustomerAccountView extends ConsumerWidget {
     if (!perms.customerCan('CUSTOMER_PROFILE', 'VIEW')) {
       return const PermissionGuardedView(
         moduleKey: 'CUSTOMER_PROFILE',
-        moduleTitle: 'Account Details',
+        moduleTitle: 'Profile',
         child: SizedBox.shrink(),
       );
     }
@@ -165,7 +165,7 @@ class CustomerAccountView extends ConsumerWidget {
         elevation: 0,
         automaticallyImplyLeading: false,
         title: Text(
-          'Account Details',
+          'Profile',
           style: GoogleFonts.outfit(
             fontSize: 18,
             fontWeight: FontWeight.bold,
@@ -173,16 +173,6 @@ class CustomerAccountView extends ConsumerWidget {
           ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Remix.refresh_line, color: AppColors.textPrimary),
-            tooltip: 'Refresh Profile',
-            onPressed: () async {
-              await Future.wait([
-                ref.read(customerProfileProvider.notifier).refreshProfile(),
-                refreshAllCustomerSubscriptionData(ref),
-              ]);
-            },
-          ),
           IconButton(
             icon: const Icon(Remix.menu_line, color: AppColors.textPrimary),
             tooltip: 'Open Menu',

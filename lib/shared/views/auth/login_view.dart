@@ -850,16 +850,85 @@ class _LoginViewState extends ConsumerState<LoginView> {
         user?['mustChangePassword'] == true ||
         payload['mustChangePassword'] == true;
     if (parsedRole == UserRole.customer && mustChangePassword) {
-      final changed = await _promptCustomerPasswordChange(
+      final newPassword = await _promptCustomerPasswordChange(
         currentPassword: _passwordController.text,
       );
       if (!mounted) return;
-      // Changing the password ends every session, so sign in again with the new one.
-      if (changed) {
+      if (newPassword == null) {
         await ref.read(loginStateProvider.notifier).logout();
         _passwordController.clear();
         return;
       }
+
+      // Refresh session with the newly set password so revoked tokens are replaced
+      // seamlessly and the customer proceeds without re-prompting.
+      final loginIdentifier =
+          (user?['email']?.toString().trim().isNotEmpty == true
+              ? user!['email'].toString().trim().toLowerCase()
+              : identifier.trim().toLowerCase());
+      bool refreshedSession = false;
+      try {
+        final reauthResp = await apiClient.post(
+          AppUrl.loginCustomer,
+          data: {
+            'email': loginIdentifier,
+            'password': newPassword,
+            'rememberMe': _rememberMe,
+          },
+        );
+        if (reauthResp.statusCode == 200 && reauthResp.data != null) {
+          dynamic reauthPayload = reauthResp.data;
+          if (reauthPayload is Map && reauthPayload['data'] != null) {
+            reauthPayload = reauthPayload['data'];
+          }
+          if (reauthPayload is Map<String, dynamic>) {
+            final newTokens = reauthPayload['tokens'] as Map<String, dynamic>?;
+            final newAccess =
+                newTokens?['accessToken']?.toString() ??
+                reauthPayload['accessToken']?.toString() ??
+                '';
+            final newRefresh =
+                newTokens?['refreshToken']?.toString() ??
+                reauthPayload['refreshToken']?.toString() ??
+                '';
+            if (newAccess.trim().isNotEmpty && newRefresh.trim().isNotEmpty) {
+              await SecureStorageService.saveTokens(
+                accessToken: newAccess,
+                refreshToken: newRefresh,
+              );
+              apiClient.setAuth(
+                newAccess,
+                customerIdVal,
+                refreshToken: newRefresh,
+              );
+              await ref
+                  .read(loginStateProvider.notifier)
+                  .refreshCustomerPermissions();
+              await ref.read(loginStateProvider.notifier).checkLoginStatus();
+              ref.invalidate(workPermissionsProvider);
+              refreshedSession = true;
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint(
+          '[CUSTOMER_PWD_CHANGE] Post-update session refresh failed: ${e.runtimeType}',
+        );
+      }
+
+      if (!mounted) return;
+      _passwordController.clear();
+      if (!refreshedSession) {
+        await ref.read(loginStateProvider.notifier).logout();
+        if (mounted) {
+          AppToast.success(
+            context,
+            'Password updated. Please sign in with your new password.',
+          );
+        }
+        return;
+      }
+      AppToast.success(context, 'Password updated successfully.');
     }
 
     switch (parsedRole) {
@@ -891,15 +960,67 @@ class _LoginViewState extends ConsumerState<LoginView> {
     }
   }
 
-  Future<bool> _promptCustomerPasswordChange({
+  String _formatPasswordUpdateError(DioException e) {
+    final statusCode = e.response?.statusCode;
+    dynamic responseData = e.response?.data;
+    if (responseData is String && responseData.trim().isNotEmpty) {
+      try {
+        responseData = jsonDecode(responseData);
+      } catch (_) {}
+    }
+
+    String? serverMsg;
+    if (responseData is Map) {
+      final rawMsg = responseData['message'];
+      if (rawMsg is List && rawMsg.isNotEmpty) {
+        serverMsg = rawMsg.first?.toString().trim();
+      } else if (rawMsg != null && rawMsg.toString().trim().isNotEmpty) {
+        serverMsg = rawMsg.toString().trim();
+      } else if (responseData['errors'] is List &&
+          (responseData['errors'] as List).isNotEmpty) {
+        serverMsg = responseData['errors'].first?.toString().trim();
+      }
+    }
+
+    debugPrint(
+      '[CUSTOMER_PWD_CHANGE] Failed status=$statusCode type=${e.type} msg=${serverMsg ?? e.message ?? "unknown"}',
+    );
+
+    if (statusCode == null) {
+      return 'Unable to reach server. Check your internet connection and try again.';
+    }
+    if (statusCode == 401) {
+      return serverMsg?.isNotEmpty == true
+          ? serverMsg!
+          : 'Your session has expired. Please sign in again.';
+    }
+    if (statusCode == 403) {
+      return serverMsg?.isNotEmpty == true
+          ? serverMsg!
+          : 'You do not have permission to update this password.';
+    }
+    if (statusCode >= 500) {
+      return 'Server error while updating password. Please try again shortly.';
+    }
+    if (serverMsg != null && serverMsg.isNotEmpty) {
+      return serverMsg;
+    }
+    return 'Unable to update password. Please verify your details and try again.';
+  }
+
+  Future<String?> _promptCustomerPasswordChange({
     required String currentPassword,
   }) async {
+    final needsCurrentInput = currentPassword.trim().isEmpty;
+    final apiClient = ref.read(apiClientProvider);
+    final currentCtrl = TextEditingController(text: currentPassword);
     final newCtrl = TextEditingController();
     final confirmCtrl = TextEditingController();
+    bool obscureCurrent = true;
     bool obscureNew = true;
     bool obscureConfirm = true;
     bool saving = false;
-    bool changed = false;
+    String? updatedPassword;
     String? errorText;
 
     await showDialog<void>(
@@ -910,58 +1031,94 @@ class _LoginViewState extends ConsumerState<LoginView> {
           canPop: false,
           child: AlertDialog(
             title: const Text('Change Temporary Password'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Your password was reset by an administrator. Please set a new personal password to continue.',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: newCtrl,
-                    obscureText: obscureNew,
-                    decoration: InputDecoration(
-                      labelText: 'New Password',
-                      border: const OutlineInputBorder(),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscureNew ? Icons.visibility_off : Icons.visibility,
-                        ),
-                        onPressed: () =>
-                            setDialogState(() => obscureNew = !obscureNew),
-                      ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Your password was reset by an administrator. Please set a new personal password to continue.',
+                      style: TextStyle(fontSize: 13),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: confirmCtrl,
-                    obscureText: obscureConfirm,
-                    decoration: InputDecoration(
-                      labelText: 'Confirm New Password',
-                      border: const OutlineInputBorder(),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscureConfirm
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () => setDialogState(
-                          () => obscureConfirm = !obscureConfirm,
+                    if (needsCurrentInput) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: currentCtrl,
+                        enabled: !saving,
+                        obscureText: obscureCurrent,
+                        decoration: InputDecoration(
+                          labelText: 'Temporary / Current Password',
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscureCurrent
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
+                            ),
+                            onPressed: saving
+                                ? null
+                                : () => setDialogState(
+                                    () => obscureCurrent = !obscureCurrent,
+                                  ),
+                          ),
                         ),
                       ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: newCtrl,
+                      enabled: !saving,
+                      obscureText: obscureNew,
+                      decoration: InputDecoration(
+                        labelText: 'New Password',
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureNew
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: saving
+                              ? null
+                              : () => setDialogState(
+                                  () => obscureNew = !obscureNew,
+                                ),
+                        ),
+                      ),
                     ),
-                  ),
-                  if (errorText != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      errorText!,
-                      style: const TextStyle(color: Colors.red, fontSize: 12),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: confirmCtrl,
+                      enabled: !saving,
+                      obscureText: obscureConfirm,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm New Password',
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureConfirm
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: saving
+                              ? null
+                              : () => setDialogState(
+                                  () => obscureConfirm = !obscureConfirm,
+                                ),
+                        ),
+                      ),
                     ),
+                    if (errorText != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        errorText!,
+                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
             actions: [
@@ -969,12 +1126,35 @@ class _LoginViewState extends ConsumerState<LoginView> {
                 onPressed: saving
                     ? null
                     : () async {
+                        if (saving) return;
+                        final cur = currentCtrl.text;
                         final pwd = newCtrl.text;
                         final conf = confirmCtrl.text;
+                        if (cur.trim().isEmpty) {
+                          setDialogState(
+                            () => errorText =
+                                'Please enter your temporary password.',
+                          );
+                          return;
+                        }
                         if (pwd.length < 6) {
                           setDialogState(
                             () => errorText =
                                 'Password must be at least 6 characters.',
+                          );
+                          return;
+                        }
+                        if (utf8.encode(pwd).length > 72) {
+                          setDialogState(
+                            () => errorText =
+                                'Password must not exceed 72 characters.',
+                          );
+                          return;
+                        }
+                        if (pwd == cur) {
+                          setDialogState(
+                            () => errorText =
+                                'New password must be different from your temporary password.',
                           );
                           return;
                         }
@@ -989,51 +1169,55 @@ class _LoginViewState extends ConsumerState<LoginView> {
                           errorText = null;
                         });
                         try {
-                          await ref
-                              .read(apiClientProvider)
-                              .post(
-                                AppUrl.customerChangePassword,
-                                data: {
-                                  'currentPassword': currentPassword,
-                                  'newPassword': pwd,
-                                },
-                              );
-                          changed = true;
+                          await apiClient.post(
+                            AppUrl.customerChangePassword,
+                            data: {
+                              'currentPassword': cur,
+                              'newPassword': pwd,
+                            },
+                          );
+                          updatedPassword = pwd;
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();
                           }
-                          if (mounted) {
-                            AppToast.success(
-                              context,
-                              'Password updated. Please sign in with your new password.',
-                            );
-                          }
                         } on DioException catch (e) {
-                          final data = e.response?.data;
+                          if (!dialogCtx.mounted) return;
                           setDialogState(() {
                             saving = false;
-                            errorText = data is Map
-                                ? data['message']?.toString() ??
-                                      'Unable to update password.'
-                                : 'Unable to update password.';
+                            errorText = _formatPasswordUpdateError(e);
                           });
-                        } catch (_) {
+                        } catch (e) {
+                          debugPrint(
+                            '[CUSTOMER_PWD_CHANGE] Unexpected error: ${e.runtimeType}: $e',
+                          );
+                          if (!dialogCtx.mounted) return;
                           setDialogState(() {
                             saving = false;
-                            errorText = 'Unable to update password.';
+                            errorText =
+                                'An unexpected error occurred while updating your password.';
                           });
                         }
                       },
-                child: Text(saving ? 'Saving...' : 'Update Password'),
+                child: saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Update Password'),
               ),
             ],
           ),
         ),
       ),
     );
+    currentCtrl.dispose();
     newCtrl.dispose();
     confirmCtrl.dispose();
-    return changed;
+    return updatedPassword;
   }
 
   void _handleDioError(DioException e, {required String defaultMsg}) {

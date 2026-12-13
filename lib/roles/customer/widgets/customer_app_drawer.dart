@@ -181,7 +181,7 @@ class CustomerAppDrawer extends ConsumerWidget {
                     if (perms.customerCan('CUSTOMER_PROFILE', 'VIEW'))
                       _buildDrawerItem(
                         icon: Remix.user_3_line,
-                        title: 'Account Details',
+                        title: 'Profile',
                         isSelected: currentTabIndex == 4,
                         onTap: () => _selectTab(context, 4),
                       ),

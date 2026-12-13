@@ -117,7 +117,8 @@ class ApiClient {
         lower.contains('/refresh') ||
         lower.contains('otp') ||
         lower.contains('forgot-password') ||
-        lower.contains('reset-password');
+        lower.contains('reset-password') ||
+        lower.contains('change-password');
   }
 
   ApiClient._internal({Dio? dio, Dio? refreshDio}) {
