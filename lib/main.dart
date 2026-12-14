@@ -18,6 +18,7 @@ import 'package:quickboom_crm_customer/roles/employee/views/dashboard_view.dart'
 import 'package:quickboom_crm_customer/roles/company_admin/views/company_admin_main_view.dart';
 import 'package:quickboom_crm_customer/roles/customer/views/customer_dashboard_view.dart';
 import 'package:quickboom_crm_customer/roles/employee/routes/employee_routes.dart';
+import 'package:quickboom_crm_customer/core/services/apple_iap_service.dart';
 import 'package:quickboom_crm_customer/core/services/notification_service.dart';
 import 'package:quickboom_crm_customer/core/utils/app_toast.dart';
 import 'package:quickboom_crm_customer/firebase_options.dart';
@@ -174,6 +175,18 @@ class MyApp extends ConsumerWidget {
     });
 
     final loginState = ref.watch(loginStateProvider);
+
+    // iOS: reading the provider starts the single app-wide App Store
+    // transaction observer (idempotent, no-op elsewhere) so purchases that
+    // finish outside the checkout (Ask to Buy approvals, interrupted
+    // purchases) still get verified and finished. Verification only runs
+    // while a customer is signed in; anything seen earlier is retried then.
+    ref
+        .read(appleIapServiceProvider)
+        .setCustomerSessionActive(
+          loginState.isLoggedIn && loginState.role == UserRole.customer,
+        );
+
     if (loginState.isLoggedIn &&
         NotificationService.instance.cachedFcmToken != null) {
       // Idempotent: registers only if not yet registered for this session

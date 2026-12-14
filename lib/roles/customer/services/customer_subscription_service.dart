@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quickboom_crm_customer/core/network/api_client.dart';
 import 'package:quickboom_crm_customer/core/network/app_url.dart';
 import 'package:quickboom_crm_customer/core/services/secure_storage_service.dart';
+import 'package:quickboom_crm_customer/core/utils/payment_platform.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/pos_proposal_offer.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_invoice_model.dart';
@@ -1354,6 +1355,11 @@ class CustomerSubscriptionService {
     DateTime? activationDate,
     String? couponCode,
   }) async {
+    // App Store rules: no offline / bank-transfer purchases on iOS.
+    if (!PaymentPlatform.offlinePaymentAllowed) {
+      throw Exception(PaymentPlatform.offlineUnavailableMessage);
+    }
+
     // Ensure credentials from secure storage are loaded into memory
     final storedToken = await SecureStorageService.getAccessToken();
     final storedCustId = await SecureStorageService.getCustomerId() ?? '';

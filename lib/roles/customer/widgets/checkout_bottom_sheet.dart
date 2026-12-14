@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:quickboom_crm_customer/core/services/apple_iap_service.dart';
 import 'package:quickboom_crm_customer/core/services/permission_manager.dart';
+import 'package:quickboom_crm_customer/core/utils/payment_platform.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/payment_status_view.dart';
 import 'package:quickboom_crm_customer/core/utils/app_toast.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
@@ -64,11 +64,14 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
 class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
   late SubscriptionBillingCycle _cycle;
   bool _isProcessing = false;
+  bool _isRestoring = false; // iOS "Restore Purchases" in progress
   String _paymentOption = 'FULL'; // 'FULL' (100%) or 'ADVANCE' (50%)
 
   // Dynamic Payment Settings State
   bool _onlinePaymentEnabled = true;
-  bool _offlinePaymentEnabled = true;
+  // Offline / bank transfer is never available on iOS (App Store rules), so it
+  // starts disabled there and _loadPaymentConfig() can never turn it on.
+  bool _offlinePaymentEnabled = PaymentPlatform.offlinePaymentAllowed;
   String _selectedMethod = 'ONLINE'; // 'ONLINE' or 'OFFLINE' or 'NONE'
   Map<String, dynamic>? _bankDetails;
   final TextEditingController _offlineRefController = TextEditingController();
@@ -102,7 +105,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
       final planPm = widget.plan.paymentMethods;
       final onlineEnabled = planPm != null ? planPm.online : config.online;
-      final offlineEnabled = _isPosProposal
+      final offlineEnabled = (_isPosProposal || !PaymentPlatform.offlinePaymentAllowed)
           ? false
           : (planPm != null ? planPm.offline : config.offline);
 
@@ -174,7 +177,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
   }
 
   Future<void> _handlePayment() async {
-    if (_isProcessing) return;
+    if (_isProcessing || _isRestoring) return;
     if (!ref
         .read(permissionManagerProvider)
         .customerCan('CUSTOMER_PLANS', 'CREATE')) {
@@ -189,7 +192,9 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
     if (!_onlinePaymentEnabled && !_offlinePaymentEnabled) {
       AppToast.error(
         context,
-        'No payment method is currently configured for this plan.',
+        PaymentPlatform.isIOS
+            ? PaymentPlatform.onlinePaymentUnavailableMessage
+            : 'No payment method is currently configured for this plan.',
         title: 'Payment Unavailable',
       );
       return;
@@ -197,18 +202,19 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
     final isOffline =
         (_selectedMethod == 'CASH' || _selectedMethod == 'OFFLINE') &&
-        _offlinePaymentEnabled;
+        _offlinePaymentEnabled &&
+        PaymentPlatform.offlinePaymentAllowed;
 
     if (!isOffline && !_onlinePaymentEnabled) {
       AppToast.error(
         context,
-        'Online payment is currently disabled.',
+        PaymentPlatform.onlinePaymentUnavailableMessage,
         title: 'Payment Unavailable',
       );
       return;
     }
 
-    if (_isPosProposal && Platform.isIOS) {
+    if (_isPosProposal && PaymentPlatform.isIOS) {
       AppToast.error(
         context,
         'Proposal payments cannot be completed through the App Store. Please contact your account manager for a payment link.',
@@ -250,7 +256,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
           'Offline payment request submitted. Status: PENDING admin approval.',
           title: 'Payment Request Submitted',
         );
-      } else if (Platform.isIOS) {
+      } else if (PaymentPlatform.isIOS) {
         // APPLE IN-APP PURCHASE (STOREKIT 2) FOR DIGITAL SUBSCRIPTIONS ON iOS
         final iapService = ref.read(appleIapServiceProvider);
         final productId = AppleIapService.planProductId(
@@ -389,7 +395,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
               cleanMsg.isNotEmpty
                   ? cleanMsg
                   : 'Payment could not be completed. Please try again.',
-              title: 'Payment Failed',
+              title: PaymentPlatform.isIOS ? 'Purchase Failed' : 'Payment Failed',
             );
           }
         }
@@ -398,6 +404,45 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
       if (mounted) {
         setState(() => _isProcessing = false);
       }
+    }
+  }
+
+  /// iOS only: App Store "Restore Purchases". Verifies restored subscriptions
+  /// with the backend (see [AppleIapService.restorePurchases]).
+  Future<void> _handleRestorePurchases() async {
+    if (!PaymentPlatform.isIOS || _isProcessing || _isRestoring) return;
+    setState(() => _isRestoring = true);
+
+    try {
+      final result = await ref.read(appleIapServiceProvider).restorePurchases();
+      if (!mounted) return;
+
+      switch (result.status) {
+        case AppleIapRestoreStatus.restored:
+          invalidateCustomersDirectory(ref);
+          refreshAllCustomerSubscriptionData(ref);
+          ref.invalidate(customerOrdersProvider);
+          Navigator.pop(context, null);
+          AppToast.success(
+            context,
+            result.message,
+            title: 'Purchases Restored',
+          );
+        case AppleIapRestoreStatus.nothingToRestore:
+          AppToast.info(context, result.message, title: 'Restore Purchases');
+        case AppleIapRestoreStatus.failed:
+          AppToast.error(context, result.message, title: 'Restore Failed');
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(
+          context,
+          'Unable to restore purchases. Please try again.',
+          title: 'Restore Failed',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isRestoring = false);
     }
   }
 
@@ -510,7 +555,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                       ],
                     ),
                     IconButton(
-                      onPressed: _isProcessing
+                      onPressed: (_isProcessing || _isRestoring)
                           ? null
                           : () => Navigator.pop(context),
                       icon: const Icon(Remix.close_line, size: 22),
@@ -1044,7 +1089,9 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'No payment methods are currently configured for this plan. Please contact your administrator.',
+                            PaymentPlatform.isIOS
+                                ? '${PaymentPlatform.onlinePaymentUnavailableMessage} Please contact your administrator.'
+                                : 'No payment methods are currently configured for this plan. Please contact your administrator.',
                             style: GoogleFonts.outfit(
                               fontSize: 12,
                               color: AppColors.error,
@@ -1107,7 +1154,10 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'Online Payment',
+                                        // iOS: App Store wording, no "Online".
+                                        PaymentPlatform.isIOS
+                                            ? 'Purchase'
+                                            : 'Online Payment',
                                         style: GoogleFonts.outfit(
                                           fontSize: 14,
                                           fontWeight: FontWeight.bold,
@@ -1115,8 +1165,8 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                                         ),
                                       ),
                                       Text(
-                                        Platform.isIOS
-                                            ? 'Pay securely via Apple In-App Purchase (StoreKit 2)'
+                                        PaymentPlatform.isIOS
+                                            ? 'Secure purchase through the Apple App Store'
                                             : 'Pay securely via UPI, Card, NetBanking (Razorpay)',
                                         style: GoogleFonts.outfit(
                                           fontSize: 11,
@@ -1300,6 +1350,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                   height: 52,
                   child: ElevatedButton(
                     onPressed: (_isProcessing ||
+                            _isRestoring ||
                             (!_onlinePaymentEnabled && !_offlinePaymentEnabled))
                         ? null
                         : _handlePayment,
@@ -1343,12 +1394,16 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                                   child: Text(
                                     (!_onlinePaymentEnabled &&
                                             !_offlinePaymentEnabled)
-                                        ? 'Payment Method Unavailable'
+                                        ? (PaymentPlatform.isIOS
+                                            ? 'Purchase Unavailable'
+                                            : 'Payment Method Unavailable')
                                         : (((_selectedMethod == 'CASH' ||
                                                     _selectedMethod == 'OFFLINE') &&
                                                 _offlinePaymentEnabled)
                                             ? 'Submit Offline Request (₹${_formatPrice(finalAmount)})'
-                                            : 'Proceed to Payment (₹${_formatPrice(finalAmount)})'),
+                                            : (PaymentPlatform.isIOS
+                                                ? 'Purchase (₹${_formatPrice(finalAmount)})'
+                                                : 'Proceed to Payment (₹${_formatPrice(finalAmount)})')),
                                     style: GoogleFonts.outfit(
                                       fontSize: 15,
                                       fontWeight: FontWeight.bold,
@@ -1360,6 +1415,36 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                           ),
                   ),
                 ),
+
+                // App Store requirement: restoring purchases must be reachable
+                // from the purchase screen. iOS only.
+                if (PaymentPlatform.isIOS) ...[
+                  const SizedBox(height: 8),
+                  Center(
+                    child: TextButton(
+                      onPressed: (_isProcessing || _isRestoring)
+                          ? null
+                          : _handleRestorePurchases,
+                      child: _isRestoring
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primary,
+                              ),
+                            )
+                          : Text(
+                              'Restore Purchases',
+                              style: GoogleFonts.outfit(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primaryDark,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
