@@ -1,4 +1,4 @@
-package com.qbsuite.qb_customer
+package com.quickboom.qbsuite
 
 import io.flutter.embedding.android.FlutterActivity
 
