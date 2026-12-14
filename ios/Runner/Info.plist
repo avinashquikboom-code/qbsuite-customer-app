@@ -97,6 +97,14 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>QB Suite uses the camera so you can take a profile photo.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>QB Suite accesses your photo library so you can choose a profile photo.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>QB Suite uses your location while the app is open to record attendance and live location for your work.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>QB Suite uses your location to record attendance and live location for your work. Location is used only while you use the app.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
