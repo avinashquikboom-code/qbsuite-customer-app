@@ -22,4 +22,7 @@ flutter pub get
 flutter build ios --config-only --release --no-codesign
 
 cd "${CI_PRIMARY_REPOSITORY_PATH}/ios"
+if ! command -v pod >/dev/null 2>&1; then
+  brew install cocoapods
+fi
 pod install
