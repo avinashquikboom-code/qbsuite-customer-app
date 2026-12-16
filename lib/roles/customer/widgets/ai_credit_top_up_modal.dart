@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/apple_iap_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/payment_platform.dart';
 import '../../../core/utils/app_toast.dart';
 import '../services/customer_ai_studio_service.dart';
 import '../viewmodels/customer_ai_studio_viewmodel.dart';
@@ -44,7 +44,7 @@ class _AiCreditTopUpModalState extends ConsumerState<AiCreditTopUpModal> {
     final service = ref.read(customerAiStudioServiceProvider);
 
     try {
-      if (Platform.isIOS) {
+      if (PaymentPlatform.isIOS) {
         final iapService = ref.read(appleIapServiceProvider);
         final productId = AppleIapService.creditPackProductId(_selectedCredits);
         final iapResult = await iapService.purchaseProduct(
@@ -235,7 +235,10 @@ class _AiCreditTopUpModalState extends ConsumerState<AiCreditTopUpModal> {
                         ),
                       )
                     : Text(
-                        'Pay ₹${_selectedPrice.toStringAsFixed(0)} & Add Credits',
+                        // iOS: App Store "Buy" wording instead of "Pay".
+                        PaymentPlatform.isIOS
+                            ? 'Buy Credits (₹${_selectedPrice.toStringAsFixed(0)})'
+                            : 'Pay ₹${_selectedPrice.toStringAsFixed(0)} & Add Credits',
                         style: GoogleFonts.outfit(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,

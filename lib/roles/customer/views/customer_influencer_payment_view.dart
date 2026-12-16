@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:remixicon/remixicon.dart';
 import '../../../core/services/razorpay_checkout_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/payment_platform.dart';
 import '../models/influencer_model.dart';
 import '../services/customer_influencer_service.dart';
 import '../services/customer_subscription_service.dart';
@@ -13,7 +14,8 @@ import '../widgets/payment_status_view.dart';
 import 'customer_influencer_booking_confirmed_view.dart';
 
 /// Screen 5 — Customer Influencer Payment
-/// Only 2 payment methods: Online (Razorpay) and Offline (Bank Transfer)
+/// Android: 2 payment methods, Online (Razorpay) and Offline (Bank Transfer).
+/// iOS: offline / bank transfer is hidden (App Store rules), Razorpay only.
 class CustomerInfluencerPaymentView extends ConsumerStatefulWidget {
   final InfluencerModel creator;
   final InfluencerPackageModel package;
@@ -96,7 +98,7 @@ class _CustomerInfluencerPaymentViewState
   }
 
   Future<void> _processPayment() async {
-    if (_selectedMethodIndex == 0) {
+    if (_selectedMethodIndex == 0 || !PaymentPlatform.offlinePaymentAllowed) {
       await _processRazorpayPayment();
     } else {
       await _processOfflinePayment();
@@ -141,7 +143,9 @@ class _CustomerInfluencerPaymentViewState
 
       if (rzpOrderId == null || rzpOrderId.isEmpty || rzpKeyId.isEmpty) {
         throw Exception(
-          'Online payment gateway is temporarily unavailable. Please use Offline Payment or try again later.',
+          PaymentPlatform.isIOS
+              ? 'Purchase is currently unavailable. Please try again later.'
+              : 'Online payment gateway is temporarily unavailable. Please use Offline Payment or try again later.',
         );
       }
 
@@ -244,6 +248,9 @@ class _CustomerInfluencerPaymentViewState
   }
 
   Future<void> _processOfflinePayment() async {
+    // Never submit an offline payment on iOS (the UI is hidden there too).
+    if (!PaymentPlatform.offlinePaymentAllowed) return;
+
     final utr = _utrController.text.trim();
     if (utr.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -506,24 +513,29 @@ class _CustomerInfluencerPaymentViewState
                   // Option 0: ONLINE PAYMENT - Razorpay
                   _buildPaymentOptionCard(
                     index: 0,
-                    category: 'ONLINE PAYMENT',
+                    category: PaymentPlatform.isIOS
+                        ? 'PURCHASE'
+                        : 'ONLINE PAYMENT',
                     title: 'Razorpay',
                     subtitle: 'Pay securely using Razorpay',
                     icon: Remix.shield_check_line,
                     badge: 'RAZORPAY',
                   ),
 
-                  // Option 1: OFFLINE PAYMENT - Bank Transfer
-                  _buildPaymentOptionCard(
-                    index: 1,
-                    category: 'OFFLINE PAYMENT',
-                    title: 'Bank Transfer / Offline Payment',
-                    subtitle: 'Submit payment reference for verification',
-                    icon: Remix.bank_line,
-                  ),
+                  // Option 1: OFFLINE PAYMENT - Bank Transfer (not offered on iOS)
+                  if (PaymentPlatform.offlinePaymentAllowed)
+                    _buildPaymentOptionCard(
+                      index: 1,
+                      category: 'OFFLINE PAYMENT',
+                      title: 'Bank Transfer / Offline Payment',
+                      subtitle: 'Submit payment reference for verification',
+                      icon: Remix.bank_line,
+                    ),
 
                   // If Offline Payment is selected, show Bank Details Card & UTR Input
-                  if (_selectedMethodIndex == 1) _buildOfflinePaymentSection(),
+                  if (PaymentPlatform.offlinePaymentAllowed &&
+                      _selectedMethodIndex == 1)
+                    _buildOfflinePaymentSection(),
 
                   const SizedBox(height: 24),
                 ],
@@ -562,9 +574,11 @@ class _CustomerInfluencerPaymentViewState
                         ),
                       )
                     : Text(
-                        _selectedMethodIndex == 0
-                            ? 'Pay ₹${_totalAmount.toStringAsFixed(0)} with Razorpay'
-                            : 'Submit Offline Payment',
+                        PaymentPlatform.isIOS
+                            ? 'Purchase (₹${_totalAmount.toStringAsFixed(0)})'
+                            : (_selectedMethodIndex == 0
+                                  ? 'Pay ₹${_totalAmount.toStringAsFixed(0)} with Razorpay'
+                                  : 'Submit Offline Payment'),
                         style: GoogleFonts.outfit(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,

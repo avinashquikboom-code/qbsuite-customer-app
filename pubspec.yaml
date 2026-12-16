@@ -2,7 +2,7 @@ name: quickboom_crm_customer
 description: QB Suite customer CRM mobile app (leads, plans, marketplace).
 publish_to: 'none'
 
-version: 1.0.2+6
+version: 1.0.3+7
 
 environment:
   sdk: ^3.11.5

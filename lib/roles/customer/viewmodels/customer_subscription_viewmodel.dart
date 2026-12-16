@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickboom_crm_customer/core/services/razorpay_checkout_service.dart';
+import 'package:quickboom_crm_customer/core/utils/payment_platform.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/pos_proposal_offer.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_invoice_model.dart';
@@ -402,6 +403,14 @@ class CustomerOrdersNotifier extends AsyncNotifier<List<CustomerOrder>> {
     String? notes,
     String? couponCode,
   }) async {
+    // App Store rules: no offline / bank-transfer purchases on iOS.
+    if (!PaymentPlatform.offlinePaymentAllowed) {
+      return {
+        'success': false,
+        'message': PaymentPlatform.offlineUnavailableMessage,
+      };
+    }
+
     final isProcessing = ref.read(checkoutProcessingProvider);
     if (isProcessing) return {'success': false};
 
