@@ -524,14 +524,22 @@ final customerMyPlansProvider =
 
 /// Pays the outstanding balance of one of the customer's plans.
 /// The amount is decided by the server; success is only reported after backend verification.
-Future<bool> payPlanBalance(dynamic ref, CustomerPlanEntry entry, {String? planName}) async {
+Future<bool> payPlanBalance(
+  dynamic ref,
+  CustomerPlanEntry entry, {
+  String? planName,
+  String paymentOption = 'FULL',
+}) async {
   final subscriptionId = entry.subscriptionId;
   if (subscriptionId == null) return false;
   if (ref.read(checkoutProcessingProvider)) return false; // double-tap guard
   ref.read(checkoutProcessingProvider.notifier).setProcessing(true);
   try {
     final service = ref.read(customerSubscriptionServiceProvider);
-    final order = await service.createBalanceOrder(subscriptionId);
+    final order = await service.createBalanceOrder(
+      subscriptionId,
+      paymentOption: paymentOption,
+    );
     final orderId = order['orderId']?.toString();
     final keyId = order['razorpayKeyId']?.toString().trim();
     if (orderId == null || orderId.isEmpty || keyId == null || keyId.isEmpty) {

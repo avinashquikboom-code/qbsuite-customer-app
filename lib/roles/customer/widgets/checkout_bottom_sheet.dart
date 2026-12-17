@@ -8,6 +8,7 @@ import 'package:quickboom_crm_customer/core/services/permission_manager.dart';
 import 'package:quickboom_crm_customer/core/utils/payment_platform.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/payment_status_view.dart';
 import 'package:quickboom_crm_customer/core/utils/app_toast.dart';
+import 'package:quickboom_crm_customer/core/utils/currency_formatter.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_entry.dart';
@@ -116,7 +117,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
       final planPm = widget.plan.paymentMethods;
       final onlineEnabled = planPm != null ? planPm.online : config.online;
-      final offlineEnabled = (_isPosProposal || _isBalancePayment || !PaymentPlatform.offlinePaymentAllowed)
+      final offlineEnabled = !PaymentPlatform.offlinePaymentAllowed
           ? false
           : (planPm != null ? planPm.offline : config.offline);
 
@@ -169,30 +170,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
     return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
   }
 
-  /// Indian digit grouping; keeps paise when the amount is fractional (e.g. a ₹0.40 round-off
-  /// must not collapse to "0").
-  String _formatPrice(double amount) {
-    final fractional = (amount - amount.truncateToDouble()).abs() > 0.004;
-    if (fractional) {
-      final parts = amount.toStringAsFixed(2).split('.');
-      return '${_formatPrice(double.parse(parts.first))}.${parts.last}';
-    }
-    final intVal = amount.round();
-    final str = intVal.toString();
-    if (str.length <= 3) return str;
-
-    final lastThree = str.substring(str.length - 3);
-    var remaining = str.substring(0, str.length - 3);
-    final chunks = <String>[];
-    while (remaining.length > 2) {
-      chunks.insert(0, remaining.substring(remaining.length - 2));
-      remaining = remaining.substring(0, remaining.length - 2);
-    }
-    if (remaining.isNotEmpty) {
-      chunks.insert(0, remaining);
-    }
-    return '${chunks.join(',')},$lastThree';
-  }
+  String _formatPrice(double amount) => formatInr(amount, includeSymbol: false);
 
   Future<void> _handlePayment() async {
     if (_isProcessing || _isRestoring) return;
@@ -244,11 +222,12 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
     setState(() => _isProcessing = true);
 
     try {
-      if (_isBalancePayment) {
+      if (_isBalancePayment && !isOffline) {
         final ok = await payPlanBalance(
           ref,
           widget.balanceEntry!,
           planName: widget.plan.name,
+          paymentOption: _paymentOption,
         );
         if (!mounted) return;
         if (ok) {
@@ -483,6 +462,14 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
   }
 
   Future<void> _applyCoupon() async {
+    if (_isPosProposal || _isBalancePayment) {
+      AppToast.info(
+        context,
+        'POS pricing already includes your approved discount.',
+        title: 'Coupon',
+      );
+      return;
+    }
     final code = _couponController.text.trim();
     if (code.isEmpty) {
       AppToast.error(context, 'Enter a coupon code', title: 'Coupon');
@@ -530,7 +517,6 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
         (basePrice * 0.18);
     final fullPlanTotal = (_couponQuote?['finalAmount'] as num?)?.toDouble() ??
         (basePrice + gstTax);
-    final isAdvance = !_isBalancePayment && _paymentOption == 'ADVANCE';
     final balanceEntry = widget.balanceEntry;
     final balancePricing = balanceEntry?.pricing;
     final finalPlanAmount = balanceEntry != null
@@ -539,21 +525,31 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
     final alreadyPaidAmount = balanceEntry != null
         ? (balancePricing?.amountPaid ?? balanceEntry.paidAmount)
         : 0.0;
-    final double finalAmount = balanceEntry != null
+    final double rawBalanceDue = balanceEntry != null
         ? (balancePricing?.outstanding ??
                 balanceEntry.nextDueAmount ??
                 balanceEntry.balanceAmount)
             .clamp(0.0, double.infinity)
             .toDouble()
+        : 0.0;
+    final bool canChooseBalanceAdvance =
+        balanceEntry != null && alreadyPaidAmount <= 0.01 && rawBalanceDue > 0.01;
+    final bool showPaymentOptions =
+        (!_isPosProposal && !_isBalancePayment) || canChooseBalanceAdvance;
+    final double optionBaseTotal =
+        balanceEntry != null ? rawBalanceDue : fullPlanTotal;
+    final bool isAdvance = showPaymentOptions && _paymentOption == 'ADVANCE';
+    final double finalAmount = balanceEntry != null
+        ? (isAdvance ? (rawBalanceDue * 0.5) : rawBalanceDue)
         : ((_couponQuote?['chargedTotal'] as num?)?.toDouble() ??
             (widget.pricing != null && _isPosProposal
                 ? widget.pricing!.outstanding
                 : (isAdvance ? (fullPlanTotal * 0.5) : fullPlanTotal)));
     final isFullyPaidBalance =
         balanceEntry != null &&
-        (finalAmount <= 0.01 ||
+        (rawBalanceDue <= 0.01 ||
             balanceEntry.paymentStatus.toUpperCase() == 'PAID');
-    final remainingBalance = isAdvance ? (fullPlanTotal * 0.5) : 0.0;
+    final remainingBalance = isAdvance ? (optionBaseTotal * 0.5) : 0.0;
 
     return Container(
       decoration: const BoxDecoration(
@@ -743,7 +739,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                 const SizedBox(height: 18),
 
                 // Payment Option Selector (Full 100% vs 50% Advance)
-                if (!_isPosProposal && !_isBalancePayment) ...[
+                if (showPaymentOptions) ...[
                 Text(
                   'Payment Option',
                   style: GoogleFonts.outfit(
@@ -807,7 +803,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '₹${_formatPrice(fullPlanTotal)} now',
+                                '₹${_formatPrice(optionBaseTotal)} now',
                                 style: GoogleFonts.outfit(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -872,7 +868,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '₹${_formatPrice(fullPlanTotal * 0.5)} now',
+                                '₹${_formatPrice(optionBaseTotal * 0.5)} now',
                                 style: GoogleFonts.outfit(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -986,6 +982,10 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                         child: Text(
                           _cycle == SubscriptionBillingCycle.monthly
                               ? '1 Month'
+                              : _cycle == SubscriptionBillingCycle.quarterly
+                              ? '3 Months'
+                              : _cycle == SubscriptionBillingCycle.halfYearly
+                              ? '6 Months'
                               : '12 Months',
                           style: GoogleFonts.outfit(
                             fontSize: 11,
@@ -1000,7 +1000,6 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
                 const SizedBox(height: 18),
 
-                if (!_isPosProposal && !_isBalancePayment)
                 TextField(
                   controller: _couponController,
                   textCapitalization: TextCapitalization.characters,
@@ -1071,8 +1070,15 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                         const SizedBox(height: 8),
                         _buildPriceRow(
                           'Remaining Balance',
-                          '₹${_formatPrice(finalAmount)}',
+                          '₹${_formatPrice(rawBalanceDue)}',
                         ),
+                        if (isAdvance) ...[
+                          const SizedBox(height: 8),
+                          _buildPriceRow(
+                            'Remaining After Advance (50%)',
+                            '₹${_formatPrice(remainingBalance)}',
+                          ),
+                        ],
                       ] else if (widget.pricing != null) ...[
                         ..._pricingRows(widget.pricing),
                         _buildPriceRow(

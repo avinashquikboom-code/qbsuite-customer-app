@@ -1331,6 +1331,21 @@ class CustomerSubscriptionService {
     } catch (_) {}
   }
 
+  /// Clears all cached subscription and order snapshots across accounts on logout/deletion.
+  static Future<void> clearAllCaches() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final keys = prefs.getKeys().where(
+        (k) =>
+            k.startsWith(_kCachedSubscriptionKey) ||
+            k.startsWith(_kCachedOrdersKey),
+      ).toList();
+      for (final k in keys) {
+        await prefs.remove(k);
+      }
+    } catch (_) {}
+  }
+
   /// Fetch dynamic payment configuration from backend (database is source of truth)
   Future<Map<String, dynamic>> getPaymentConfig() async {
     if (_apiClient != null) {
@@ -1611,12 +1626,15 @@ class CustomerSubscriptionService {
         .toList();
   }
 
-  /// Balance payment step 1: the server computes the amount; only the plan id is sent.
-  Future<Map<String, dynamic>> createBalanceOrder(int subscriptionId) async {
+  /// Balance payment step 1: the server computes the amount; only the plan id and paymentOption are sent.
+  Future<Map<String, dynamic>> createBalanceOrder(
+    int subscriptionId, {
+    String paymentOption = 'FULL',
+  }) async {
     try {
       final response = await _postDroppingUnknownActivationDate(
         '/payments/balance/order',
-        {'subscriptionId': subscriptionId},
+        {'subscriptionId': subscriptionId, 'paymentOption': paymentOption},
       );
       final map = response.data is Map
           ? Map<String, dynamic>.from(response.data as Map)

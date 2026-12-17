@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
+import 'package:quickboom_crm_customer/core/utils/currency_formatter.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_entry.dart';
 
 /// A customer's own plan (any channel) with accurate payment + subscription status.
@@ -19,21 +20,7 @@ class CustomerPlanEntryCard extends StatelessWidget {
     this.onDownloadReceipt,
   });
 
-  static String _money(double v) {
-    final s = v.toStringAsFixed(v.truncateToDouble() == v ? 0 : 2);
-    final parts = s.split('.');
-    final digits = parts.first;
-    final buf = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      final fromEnd = digits.length - i;
-      buf.write(digits[i]);
-      if (fromEnd > 1 &&
-          (fromEnd == 4 || (fromEnd > 4 && (fromEnd - 3) % 2 == 0))) {
-        buf.write(',');
-      }
-    }
-    return '₹$buf${parts.length > 1 ? '.${parts[1]}' : ''}';
-  }
+  static String _money(double v) => formatInr(v);
 
   static String _date(DateTime? d) {
     if (d == null) return '—';
@@ -279,6 +266,11 @@ class CustomerPlanEntryCard extends StatelessWidget {
                 _kv(entry.pricing!.taxLabel, '+${_money(entry.pricing!.taxAmount)}'),
               if (entry.pricing!.extraCharges > 0)
                 _kv('Extra charges', '+${_money(entry.pricing!.extraCharges)}'),
+              if (entry.pricing!.roundOff.abs() > 0.001)
+                _kv(
+                  'Round off',
+                  '${entry.pricing!.roundOff >= 0 ? '+' : '-'}${_money(entry.pricing!.roundOff.abs())}',
+                ),
               _kv('Final payable', _money(entry.totalAmount), bold: true),
             ] else
               _kv('Total plan amount', _money(entry.totalAmount)),
@@ -351,7 +343,7 @@ class CustomerPlanEntryCard extends StatelessWidget {
                 ),
               ),
             ],
-            if (entry.canPayNow) ...[
+            if (entry.canPayNow && onPay != null) ...[
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
