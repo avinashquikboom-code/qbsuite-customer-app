@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -204,13 +205,20 @@ class CustomerAccountView extends ConsumerWidget {
   ) {
     final rawCompany = profile.companyName.trim();
     final rawName = profile.name.trim();
-    final displayCompanyName = rawCompany.isNotEmpty
+    bool isPlaceholderLabel(String v) {
+      final lower = v.toLowerCase();
+      return v.isEmpty ||
+          lower == 'customer' ||
+          lower == 'valued customer' ||
+          lower == 'workspace' ||
+          lower == 'customer workspace' ||
+          RegExp(r'^lead\s*#\d+$', caseSensitive: false).hasMatch(v) ||
+          RegExp(r'^customer\s*#\d+$', caseSensitive: false).hasMatch(v);
+    }
+
+    final displayCompanyName = !isPlaceholderLabel(rawCompany)
         ? rawCompany
-        : (rawName.isNotEmpty &&
-                rawName.toLowerCase() != 'customer' &&
-                rawName.toLowerCase() != 'valued customer'
-            ? rawName
-            : 'Company Not Set');
+        : (!isPlaceholderLabel(rawName) ? rawName : 'Company Not Set');
     final customerEmail =
         profile.email ?? profile.user?.email ?? 'No email on record';
     final customerPhone =
@@ -391,32 +399,84 @@ class CustomerAccountView extends ConsumerWidget {
             const SizedBox(height: 10),
 
             Container(
-              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: AppColors.borderLight),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.03),
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
               ),
+              clipBehavior: Clip.antiAlias,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildDetailRow('Company Name', displayCompanyName),
-                  const SizedBox(height: 12),
-                  _buildDetailRow('Customer ID', profile.customerId),
-                  const SizedBox(height: 12),
-                  _buildDetailRow('Workspace Domain', profile.domain ?? 'N/A'),
-                  const SizedBox(height: 12),
-                  _buildDetailRow('Registered Email', customerEmail),
-                  const SizedBox(height: 12),
-                  _buildDetailRow('Contact Phone', customerPhone),
+                  _orgGroupLabel('BUSINESS'),
+                  _buildOrgRow(
+                    context,
+                    Remix.building_2_line,
+                    'Company Name',
+                    displayCompanyName,
+                  ),
+                  _buildOrgRow(
+                    context,
+                    Remix.hashtag,
+                    'Customer ID',
+                    profile.customerId,
+                    copyable: true,
+                  ),
+                  _buildOrgRow(
+                    context,
+                    Remix.global_line,
+                    'Workspace Domain',
+                    profile.domain ?? 'N/A',
+                    copyable: profile.domain != null,
+                  ),
+                  _buildOrgRow(
+                    context,
+                    Remix.briefcase_4_line,
+                    'Industry',
+                    profile.industry ?? 'General',
+                  ),
+                  _buildOrgRow(
+                    context,
+                    Remix.map_pin_2_line,
+                    'Primary Office',
+                    profile.formattedLocation,
+                    last: true,
+                  ),
+                  const Divider(height: 1, color: AppColors.borderLight),
+                  _orgGroupLabel('CONTACT'),
+                  _buildOrgRow(
+                    context,
+                    Remix.mail_line,
+                    'Registered Email',
+                    customerEmail,
+                    copyable: true,
+                  ),
+                  _buildOrgRow(
+                    context,
+                    Remix.phone_line,
+                    'Contact Phone',
+                    customerPhone,
+                    copyable: true,
+                    last: profile.alternatePhone == null ||
+                        profile.alternatePhone!.isEmpty,
+                  ),
                   if (profile.alternatePhone != null &&
-                      profile.alternatePhone!.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _buildDetailRow('Alternate Phone', alternatePhone),
-                  ],
-                  const SizedBox(height: 12),
-                  _buildDetailRow('Industry', profile.industry ?? 'General'),
-                  const SizedBox(height: 12),
-                  _buildDetailRow('Primary Office', profile.formattedLocation),
+                      profile.alternatePhone!.isNotEmpty)
+                    _buildOrgRow(
+                      context,
+                      Remix.phone_line,
+                      'Alternate Phone',
+                      alternatePhone,
+                      copyable: true,
+                      last: true,
+                    ),
                 ],
               ),
             ),
@@ -691,35 +751,89 @@ class CustomerAccountView extends ConsumerWidget {
     );
   }
 
-  Widget _buildDetailRow(String label, String value) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          flex: 4,
-          child: Text(
-            label,
-            style: GoogleFonts.outfit(
-              fontSize: 12,
+  Widget _orgGroupLabel(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Text(
+      text,
+      style: GoogleFonts.outfit(
+        fontSize: 10,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.1,
+        color: AppColors.textSecondary.withValues(alpha: 0.7),
+      ),
+    ),
+  );
+
+  /// Icon-tile row: label above value; tap copies when [copyable].
+  Widget _buildOrgRow(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String value, {
+    bool copyable = false,
+    bool last = false,
+  }) {
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, last ? 14 : 8),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 17, color: AppColors.primaryDark),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  value.isEmpty ? 'N/A' : value,
+                  style: GoogleFonts.outfit(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (copyable)
+            const Icon(
+              Remix.file_copy_line,
+              size: 15,
               color: AppColors.textSecondary,
             ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 6,
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            style: GoogleFonts.outfit(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
+        ],
+      ),
+    );
+    if (!copyable) return content;
+    return InkWell(
+      onTap: () async {
+        await Clipboard.setData(ClipboardData(text: value));
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('$label copied'),
+              duration: const Duration(seconds: 1),
             ),
-          ),
-        ),
-      ],
+          );
+        }
+      },
+      child: content,
     );
   }
 

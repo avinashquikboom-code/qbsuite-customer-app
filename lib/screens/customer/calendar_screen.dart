@@ -37,8 +37,10 @@ class _CustomerCalendarScreenState extends State<CustomerCalendarScreen> {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
-  Future<void> loadCalendar() async {
-    setState(() => isLoading = true);
+  /// [showLoader] is false for pull-to-refresh: the RefreshIndicator already shows progress and the
+  /// current list stays visible instead of flashing a full-screen spinner.
+  Future<void> loadCalendar({bool showLoader = true}) async {
+    if (showLoader) setState(() => isLoading = true);
 
     try {
       final dateStr = selectedDate.toIso8601String().split('T')[0];
@@ -213,42 +215,59 @@ class _CustomerCalendarScreenState extends State<CustomerCalendarScreen> {
           const SizedBox(height: 16),
           // Activities List
           Expanded(
-            child: isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : activities.isEmpty
-                ? const Center(
-                    child: Text('No activities scheduled for this date'),
-                  )
-                : ListView.builder(
-                    itemCount: activities.length,
-                    itemBuilder: (context, index) {
-                      final activity = activities[index];
-                      final isDone =
-                          activity.status.toLowerCase() == 'completed';
-                      return ListTile(
-                        key: ValueKey('cust_sched_${activity.id}'),
-                        leading: Icon(
-                          isDone
-                              ? Icons.check_circle
-                              : Icons.radio_button_unchecked,
-                          color: isDone ? Colors.green : Colors.grey,
+            child: RefreshIndicator(
+              onRefresh: () => loadCalendar(showLoader: false),
+              // The child must always be scrollable so the gesture works for loading / empty states too.
+              child: isLoading
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 160),
+                        Center(child: CircularProgressIndicator()),
+                      ],
+                    )
+                  : activities.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 160),
+                        Center(
+                          child: Text('No activities scheduled for this date'),
                         ),
-                        title: Text(activity.activity),
-                        subtitle: Text(activity.time ?? 'No time set'),
-                        trailing: !isDone
-                            ? IconButton(
-                                icon: const Icon(
-                                  Icons.check,
-                                  color: Colors.green,
-                                ),
-                                onPressed: () {
-                                  markActivityComplete(activity.id);
-                                },
-                              )
-                            : null,
-                      );
-                    },
-                  ),
+                      ],
+                    )
+                  : ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      itemCount: activities.length,
+                      itemBuilder: (context, index) {
+                        final activity = activities[index];
+                        final isDone =
+                            activity.status.toLowerCase() == 'completed';
+                        return ListTile(
+                          key: ValueKey('cust_sched_${activity.id}'),
+                          leading: Icon(
+                            isDone
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            color: isDone ? Colors.green : Colors.grey,
+                          ),
+                          title: Text(activity.activity),
+                          subtitle: Text(activity.time ?? 'No time set'),
+                          trailing: !isDone
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.check,
+                                    color: Colors.green,
+                                  ),
+                                  onPressed: () {
+                                    markActivityComplete(activity.id);
+                                  },
+                                )
+                              : null,
+                        );
+                      },
+                    ),
+            ),
           ),
         ],
       ),

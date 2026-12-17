@@ -21,7 +21,6 @@ import 'package:quickboom_crm_customer/roles/employee/routes/employee_routes.dar
 import 'package:quickboom_crm_customer/core/services/apple_iap_service.dart';
 import 'package:quickboom_crm_customer/core/services/notification_service.dart';
 import 'package:quickboom_crm_customer/core/utils/app_toast.dart';
-import 'package:quickboom_crm_customer/firebase_options.dart';
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:quickboom_crm_customer/core/network/app_url.dart';
@@ -34,11 +33,8 @@ SharedPreferences? _prefs;
 
 Future<void> _startFirebase() async {
   try {
-    if (Firebase.apps.isEmpty) {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      ).timeout(const Duration(seconds: 3));
-    }
+    await NotificationService.ensureFirebaseInitialized()
+        .timeout(const Duration(seconds: 3));
     debugPrint('🔥 [FCM] Firebase Initialized');
   } catch (e, st) {
     debugPrint('🚨🔥 [FCM] Firebase Initialization FAILED: $e');

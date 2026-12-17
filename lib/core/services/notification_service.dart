@@ -213,17 +213,34 @@ class NotificationService with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  /// Idempotently ensures Firebase [DEFAULT] app is initialized on both Dart and native sides.
+  static Future<void> ensureFirebaseInitialized() async {
+    if (Firebase.apps.isNotEmpty) return;
+    try {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    } catch (e) {
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('already exists') || msg.contains('duplicate-app')) {
+        try {
+          if (Firebase.apps.isEmpty) {
+            await Firebase.initializeApp();
+          }
+        } catch (_) {}
+        return;
+      }
+      rethrow;
+    }
+  }
+
   @pragma('vm:entry-point')
   static Future<void> backgroundHandler(RemoteMessage message) async {
     debugPrint('[FCM] background message received');
     try {
       WidgetsFlutterBinding.ensureInitialized();
       DartPluginRegistrant.ensureInitialized();
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
-          options: DefaultFirebaseOptions.currentPlatform,
-        );
-      }
+      await ensureFirebaseInitialized();
 
       final imageUrl = _extractImageUrl(message);
       final fcmDisplayedSystemTray = message.notification != null;
@@ -527,11 +544,7 @@ class NotificationService with WidgetsBindingObserver {
 
     try {
       debugPrint('[FCM] Initializing Firebase...');
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
-          options: DefaultFirebaseOptions.currentPlatform,
-        );
-      }
+      await ensureFirebaseInitialized();
       debugPrint('[FCM] Firebase initialized');
     } catch (error, st) {
       debugPrint('[FCM] Firebase initialization FAILED: $error');

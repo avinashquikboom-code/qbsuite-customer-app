@@ -29,6 +29,81 @@ class PlanPayment {
   );
 }
 
+/// POS pricing breakdown exactly as persisted by the backend (never recomputed in the app):
+/// originalPrice - discountAmount + taxAmount + extraCharges + roundOff = finalPayable.
+class PlanPricing {
+  final String source; // POS_INVOICE | POS_PROPOSAL
+  final double originalPrice;
+  final double? unitPrice;
+  final int? quantity;
+  final String? billingCycle;
+  final String? discountType; // PERCENTAGE | FLAT
+  final double? discountValue;
+  final double discountAmount;
+  final double? taxRate;
+  final double taxAmount;
+  final double extraCharges;
+  final double roundOff;
+  final double finalPayable;
+  final double amountPaid;
+  final double outstanding;
+
+  const PlanPricing({
+    required this.source,
+    required this.originalPrice,
+    this.unitPrice,
+    this.quantity,
+    this.billingCycle,
+    this.discountType,
+    this.discountValue,
+    required this.discountAmount,
+    this.taxRate,
+    required this.taxAmount,
+    required this.extraCharges,
+    required this.roundOff,
+    required this.finalPayable,
+    required this.amountPaid,
+    required this.outstanding,
+  });
+
+  String get discountLabel {
+    final v = discountValue;
+    if (discountType?.toUpperCase() == 'PERCENTAGE' && v != null && v > 0) {
+      return 'Discount (${v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(2)}%)';
+    }
+    return 'Discount';
+  }
+
+  String get taxLabel {
+    final r = taxRate;
+    if (r == null || r <= 0) return 'Tax';
+    return 'GST (${r % 1 == 0 ? r.toStringAsFixed(0) : r.toStringAsFixed(2)}%)';
+  }
+
+  static PlanPricing? tryParse(dynamic j) {
+    if (j is! Map) return null;
+    double n(dynamic v) => CustomerPlanEntry._num(v);
+    double? nn(dynamic v) => v == null ? null : CustomerPlanEntry._num(v);
+    return PlanPricing(
+      source: '${j['source'] ?? ''}',
+      originalPrice: n(j['originalPrice']),
+      unitPrice: nn(j['unitPrice']),
+      quantity: CustomerPlanEntry._int(j['quantity']),
+      billingCycle: j['billingCycle']?.toString(),
+      discountType: j['discountType']?.toString(),
+      discountValue: nn(j['discountValue']),
+      discountAmount: n(j['discountAmount']),
+      taxRate: nn(j['taxRate']),
+      taxAmount: n(j['taxAmount']),
+      extraCharges: n(j['extraCharges']),
+      roundOff: n(j['roundOff']),
+      finalPayable: n(j['finalPayable']),
+      amountPaid: n(j['amountPaid']),
+      outstanding: n(j['outstanding']),
+    );
+  }
+}
+
 /// One row of GET /customer/my-plans: a plan the authenticated customer owns or was offered,
 /// whatever channel it came from (POS bill, Admin POS proposal, lead proposal, app purchase).
 /// Every value is computed by the backend from existing records; the app never derives money.
@@ -65,6 +140,7 @@ class CustomerPlanEntry {
   final String? calendarStatus;
   final int receiptCount;
   final List<PlanPayment> payments;
+  final PlanPricing? pricing;
 
   const CustomerPlanEntry({
     required this.key,
@@ -99,6 +175,7 @@ class CustomerPlanEntry {
     this.calendarStatus,
     this.receiptCount = 0,
     this.payments = const [],
+    this.pricing,
   });
 
   /// 0..1 share of the plan total already received (server-calculated amounts).
@@ -154,6 +231,7 @@ class CustomerPlanEntry {
                 .map((e) => PlanPayment.fromJson(Map<String, dynamic>.from(e)))
                 .toList()
           : const [],
+      pricing: PlanPricing.tryParse(j['pricing']),
     );
   }
 }

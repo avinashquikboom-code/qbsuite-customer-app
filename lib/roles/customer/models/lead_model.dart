@@ -195,6 +195,7 @@ class LeadModel {
     if (val == null) return true;
     final s = val.trim();
     if (s.isEmpty) return true;
+    if (RegExp(r'^lead\s*#\d+$', caseSensitive: false).hasMatch(s)) return true;
     final lower = s.toLowerCase();
     return lower == 'business lead' ||
         lower == 'unnamed business' ||

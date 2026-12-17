@@ -25,6 +25,8 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
   /// from the saved proposal, so cycle, advance and coupon choices are hidden.
   final int? posProposalId;
   final CustomerPlanEntry? balanceEntry;
+  /// Persisted POS breakdown for POS proposal payments (shown instead of a locally derived GST line).
+  final PlanPricing? pricing;
   final void Function(CustomerOrder order)? onOrderSuccess;
 
   const CheckoutBottomSheet({
@@ -34,6 +36,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
     this.proposalId,
     this.posProposalId,
     this.balanceEntry,
+    this.pricing,
     this.onOrderSuccess,
   });
 
@@ -44,6 +47,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
     int? proposalId,
     int? posProposalId,
     CustomerPlanEntry? balanceEntry,
+    PlanPricing? pricing,
     void Function(CustomerOrder order)? onOrderSuccess,
   }) {
     return showModalBottomSheet<CustomerOrder>(
@@ -56,6 +60,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
         proposalId: proposalId,
         posProposalId: posProposalId,
         balanceEntry: balanceEntry,
+        pricing: pricing,
         onOrderSuccess: onOrderSuccess,
       ),
     );
@@ -164,7 +169,14 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
     return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
   }
 
+  /// Indian digit grouping; keeps paise when the amount is fractional (e.g. a ₹0.40 round-off
+  /// must not collapse to "0").
   String _formatPrice(double amount) {
+    final fractional = (amount - amount.truncateToDouble()).abs() > 0.004;
+    if (fractional) {
+      final parts = amount.toStringAsFixed(2).split('.');
+      return '${_formatPrice(double.parse(parts.first))}.${parts.last}';
+    }
     final intVal = amount.round();
     final str = intVal.toString();
     if (str.length <= 3) return str;
@@ -520,10 +532,27 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
         (basePrice + gstTax);
     final isAdvance = !_isBalancePayment && _paymentOption == 'ADVANCE';
     final balanceEntry = widget.balanceEntry;
-    final finalAmount = balanceEntry != null
-        ? (balanceEntry.nextDueAmount ?? balanceEntry.balanceAmount)
+    final balancePricing = balanceEntry?.pricing;
+    final finalPlanAmount = balanceEntry != null
+        ? (balancePricing?.finalPayable ?? balanceEntry.totalAmount)
+        : fullPlanTotal;
+    final alreadyPaidAmount = balanceEntry != null
+        ? (balancePricing?.amountPaid ?? balanceEntry.paidAmount)
+        : 0.0;
+    final double finalAmount = balanceEntry != null
+        ? (balancePricing?.outstanding ??
+                balanceEntry.nextDueAmount ??
+                balanceEntry.balanceAmount)
+            .clamp(0.0, double.infinity)
+            .toDouble()
         : ((_couponQuote?['chargedTotal'] as num?)?.toDouble() ??
-            (isAdvance ? (fullPlanTotal * 0.5) : fullPlanTotal));
+            (widget.pricing != null && _isPosProposal
+                ? widget.pricing!.outstanding
+                : (isAdvance ? (fullPlanTotal * 0.5) : fullPlanTotal)));
+    final isFullyPaidBalance =
+        balanceEntry != null &&
+        (finalAmount <= 0.01 ||
+            balanceEntry.paymentStatus.toUpperCase() == 'PAID');
     final remainingBalance = isAdvance ? (fullPlanTotal * 0.5) : 0.0;
 
     return Container(
@@ -1029,19 +1058,26 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                   child: Column(
                     children: [
                       if (balanceEntry != null) ...[
+                        ..._pricingRows(balanceEntry.pricing),
                         _buildPriceRow(
-                          'Original Plan Amount',
-                          '₹${_formatPrice(balanceEntry.totalAmount)}',
+                          'Final Plan Amount',
+                          '₹${_formatPrice(finalPlanAmount)}',
                         ),
                         const SizedBox(height: 8),
                         _buildPriceRow(
-                          'Previously Paid',
-                          '-₹${_formatPrice(balanceEntry.paidAmount)}',
+                          'Amount Already Paid',
+                          '-₹${_formatPrice(alreadyPaidAmount)}',
                         ),
                         const SizedBox(height: 8),
                         _buildPriceRow(
                           'Remaining Balance',
-                          '₹${_formatPrice(balanceEntry.balanceAmount)}',
+                          '₹${_formatPrice(finalAmount)}',
+                        ),
+                      ] else if (widget.pricing != null) ...[
+                        ..._pricingRows(widget.pricing),
+                        _buildPriceRow(
+                          'Final Payable',
+                          '₹${_formatPrice(widget.pricing!.finalPayable)}',
                         ),
                       ] else ...[
                         _buildPriceRow(
@@ -1070,33 +1106,49 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                           ),
                         ],
                       ],
-                      const SizedBox(height: 10),
-                      const Divider(height: 1, color: AppColors.borderLight),
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            balanceEntry != null
-                                ? 'Amount Payable Now'
-                                : (isAdvance
-                                    ? 'Advance Payable Now'
-                                    : 'Final Payable Amount'),
-                            style: GoogleFonts.outfit(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                            ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isFullyPaidBalance
+                              ? AppColors.primaryLight
+                              : AppColors.subtleGreenBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.35),
                           ),
-                          Text(
-                            '₹${_formatPrice(finalAmount)}',
-                            style: GoogleFonts.outfit(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.primaryDark,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              balanceEntry != null
+                                  ? 'PAYABLE NOW'
+                                  : (isAdvance
+                                      ? 'Advance Payable Now'
+                                      : 'Final Payable Amount'),
+                              style: GoogleFonts.outfit(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                                color: AppColors.primaryDark,
+                              ),
                             ),
-                          ),
-                        ],
+                            Text(
+                              isFullyPaidBalance
+                                  ? 'PAID'
+                                  : '₹${_formatPrice(finalAmount)}',
+                              style: GoogleFonts.outfit(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.primaryDark,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -1397,6 +1449,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                   child: ElevatedButton(
                     onPressed: (_isProcessing ||
                             _isRestoring ||
+                            isFullyPaidBalance ||
                             (!_onlinePaymentEnabled && !_offlinePaymentEnabled))
                         ? null
                         : _handlePayment,
@@ -1627,6 +1680,35 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
         ],
       ),
     );
+  }
+
+  /// Server-persisted POS rows: original, discount, tax, extra charges, round-off.
+  List<Widget> _pricingRows(PlanPricing? p) {
+    if (p == null) return const [];
+    Widget row(String l, String v) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: _buildPriceRow(l, v),
+    );
+    return [
+      if (p.quantity != null && p.quantity! > 1)
+        row(
+          'Quantity',
+          p.unitPrice != null
+              ? '${p.quantity} × ₹${_formatPrice(p.unitPrice!)}'
+              : '${p.quantity}',
+        ),
+      row('Original Price', '₹${_formatPrice(p.originalPrice)}'),
+      if (p.discountAmount > 0)
+        row(p.discountLabel, '-₹${_formatPrice(p.discountAmount)}'),
+      if (p.taxAmount > 0) row(p.taxLabel, '+₹${_formatPrice(p.taxAmount)}'),
+      if (p.extraCharges > 0)
+        row('Extra Charges', '+₹${_formatPrice(p.extraCharges)}'),
+      if (p.roundOff.abs() > 0.001)
+        row(
+          'Round Off',
+          '${p.roundOff >= 0 ? '+' : '-'}₹${_formatPrice(p.roundOff.abs())}',
+        ),
+    ];
   }
 
   Widget _buildPriceRow(String label, String value) {

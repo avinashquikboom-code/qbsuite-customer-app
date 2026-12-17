@@ -95,30 +95,30 @@ class CustomerModel {
   /// Formatted end date for display (dd/mm/yyyy or 'N/A')
   String get formattedEndDate => _formatDate(subscriptionEndDate);
 
+  static bool _isPlaceholderLabel(String val) {
+    final s = val.trim();
+    if (s.isEmpty) return true;
+    final lower = s.toLowerCase();
+    return lower.contains('unnamed') ||
+        lower.contains('no business name') ||
+        lower == 'business lead' ||
+        lower == 'primary contact' ||
+        RegExp(r'^lead\s*#\d+$', caseSensitive: false).hasMatch(s) ||
+        RegExp(r'^customer\s*#\d+$', caseSensitive: false).hasMatch(s);
+  }
+
   /// Effective display title: defaults to companyName if present, else businessName or customerName
   String get displayTitle {
-    if (companyName.trim().isNotEmpty &&
-        !companyName.trim().toLowerCase().contains('unnamed') &&
-        !companyName.trim().toLowerCase().contains('no business name') &&
-        companyName.trim().toLowerCase() != 'business lead') {
+    if (!_isPlaceholderLabel(companyName)) {
       return companyName.trim();
     }
-    if (businessName.trim().isNotEmpty &&
-        !businessName.trim().toLowerCase().contains('unnamed') &&
-        !businessName.trim().toLowerCase().contains('no business name') &&
-        businessName.trim().toLowerCase() != 'business lead') {
+    if (!_isPlaceholderLabel(businessName)) {
       return businessName.trim();
     }
-    if (customerName.trim().isNotEmpty &&
-        !customerName.trim().toLowerCase().contains('unnamed') &&
-        !customerName.trim().toLowerCase().contains('no business name') &&
-        customerName.trim().toLowerCase() != 'primary contact') {
+    if (!_isPlaceholderLabel(customerName)) {
       return customerName.trim();
     }
-    if (contactPerson.trim().isNotEmpty &&
-        !contactPerson.trim().toLowerCase().contains('unnamed') &&
-        !contactPerson.trim().toLowerCase().contains('no business name') &&
-        contactPerson.trim().toLowerCase() != 'primary contact') {
+    if (!_isPlaceholderLabel(contactPerson)) {
       return contactPerson.trim();
     }
     return companyName.isNotEmpty
@@ -185,9 +185,10 @@ class CustomerModel {
               ? rawContact
               : (rawName.isNotEmpty ? rawName : 'Customer'));
 
-    final compName = rawCompanyName.isNotEmpty
+    final compName = !_isPlaceholderLabel(rawCompanyName)
         ? rawCompanyName
-        : (rawName.isNotEmpty && rawName.toLowerCase() != cName.toLowerCase()
+        : (!_isPlaceholderLabel(rawName) &&
+                  rawName.toLowerCase() != cName.toLowerCase()
               ? rawName
               : '');
 

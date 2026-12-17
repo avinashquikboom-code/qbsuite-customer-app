@@ -50,6 +50,11 @@ class InvoicePreviewDialog extends ConsumerWidget {
   }
 
   String _formatPrice(double amount) {
+    // Keep paise for fractional amounts (e.g. a 20% discount of ₹1,999.80).
+    if ((amount - amount.truncateToDouble()).abs() > 0.004) {
+      final parts = amount.toStringAsFixed(2).split('.');
+      return '${_formatPrice(double.parse(parts.first))}.${parts.last}';
+    }
     final intVal = amount.round();
     final str = intVal.toString();
     if (str.length <= 3) return str;
@@ -392,7 +397,29 @@ class InvoicePreviewDialog extends ConsumerWidget {
                       ),
                       const SizedBox(height: 6),
                     ],
-                    _buildRow('GST (18%)', '₹${_formatPrice(tax)}'),
+                    // GST only when the bill actually carries tax (shown as saved by POS).
+                    if (tax > 0.005) ...[
+                      _buildRow(
+                        () {
+                          final pct = basePrice > 0 ? tax / basePrice * 100 : 0;
+                          final whole = pct.roundToDouble();
+                          return (pct - whole).abs() < 0.1 && whole > 0
+                              ? 'GST (${whole.toStringAsFixed(0)}%)'
+                              : 'GST';
+                        }(),
+                        '₹${_formatPrice(tax)}',
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    // Extra charges recorded on the bill (total minus the rows above, ignoring round-off).
+                    if ((total - (basePrice - (invoice?.discount ?? 0) + tax)) >=
+                        1) ...[
+                      _buildRow(
+                        'Extra Charges',
+                        '+ ₹${_formatPrice(total - (basePrice - (invoice?.discount ?? 0) + tax))}',
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                     const SizedBox(height: 10),
                     const Divider(height: 1, color: AppColors.borderLight),
                     const SizedBox(height: 10),

@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_entry.dart';
 import 'subscription_status_badge.dart';
 
 class CurrentPlanCard extends StatelessWidget {
@@ -10,6 +11,10 @@ class CurrentPlanCard extends StatelessWidget {
   final VoidCallback? onManagePlan;
   final VoidCallback? onRenewPlan;
   final VoidCallback? onViewOrders;
+  final VoidCallback? onPayNow;
+  /// Server-computed entry for this subscription (POS invoice amounts); authoritative over the
+  /// plan-catalogue fields on the subscription when present.
+  final CustomerPlanEntry? planEntry;
 
   const CurrentPlanCard({
     super.key,
@@ -17,6 +22,8 @@ class CurrentPlanCard extends StatelessWidget {
     this.onManagePlan,
     this.onRenewPlan,
     this.onViewOrders,
+    this.onPayNow,
+    this.planEntry,
   });
 
   String _formatDate(DateTime dt) {
@@ -873,51 +880,97 @@ class CurrentPlanCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton.icon(
-                          onPressed: isExpired
-                              ? onRenewPlan
-                              : ((sub.pendingAmount ?? 0) > 0 || sub.isPending
-                                    ? (onViewOrders ?? onManagePlan)
-                                    : onManagePlan),
-                          icon: Icon(
-                            isExpired
+                      child: Builder(
+                        builder: (context) {
+                          final entry = planEntry;
+                          final total = entry?.totalAmount ??
+                              sub.totalAmount ??
+                              sub.purchasedPrice;
+                          final paid = entry?.paidAmount ?? sub.paidAmount ?? 0;
+                          final balance = entry?.balanceAmount ??
+                              sub.pendingAmount ??
+                              (total - paid).clamp(0, total);
+                          final rawPayStatus = (entry?.paymentStatus ??
+                                  sub.paymentStatus ??
+                                  '')
+                              .trim()
+                              .toUpperCase();
+                          final isFailed =
+                              rawPayStatus == 'FAILED' ||
+                              rawPayStatus == 'PAYMENT_FAILED';
+                          final isPaid =
+                              rawPayStatus == 'PAID' ||
+                              (balance <= 0.01 &&
+                                  total > 0 &&
+                                  rawPayStatus != 'REFUNDED');
+                          final isUpcomingPaid =
+                              sub.status == SubscriptionStatus.upcoming &&
+                              isPaid;
+                          final hasOutstanding =
+                              !isExpired &&
+                              !isPaid &&
+                              !isUpcomingPaid &&
+                              (balance > 0.01 || sub.isPending || isFailed);
+                          final isPartiallyPaid = hasOutstanding && paid > 0.01;
+
+                          final String actionLabel;
+                          final IconData actionIcon;
+                          final Color actionColor;
+                          final VoidCallback? actionHandler;
+
+                          if (isExpired) {
+                            actionLabel = 'Renew Plan';
+                            actionIcon = Remix.refresh_line;
+                            actionColor = AppColors.error;
+                            actionHandler = onRenewPlan;
+                          } else if (hasOutstanding) {
+                            actionLabel = isFailed
+                                ? 'Retry Payment'
+                                : (isPartiallyPaid
+                                      ? 'Pay Remaining'
+                                      : 'Pay Now');
+                            actionIcon = isFailed
                                 ? Remix.refresh_line
-                                : ((sub.pendingAmount ?? 0) > 0
-                                      ? Remix.wallet_3_line
-                                      : (sub.isPending
-                                            ? Remix.time_line
-                                            : Remix.arrow_up_circle_line)),
-                            size: 15,
-                          ),
-                          label: Text(
-                            isExpired
-                                ? 'Renew Plan'
-                                : (sub.pendingAmount != null &&
-                                          sub.pendingAmount! > 0
-                                      ? 'View Payments'
-                                      : (sub.isPending
-                                            ? 'Pending Approval'
-                                            : 'Change Plan')),
-                            style: GoogleFonts.outfit(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                                : Remix.secure_payment_line;
+                            actionColor = AppColors.primary;
+                            actionHandler =
+                                onPayNow ?? onViewOrders ?? onManagePlan;
+                          } else if (isUpcomingPaid) {
+                            actionLabel = 'Upcoming';
+                            actionIcon = Remix.calendar_check_line;
+                            actionColor = AppColors.primaryDark;
+                            actionHandler = null;
+                          } else {
+                            actionLabel = 'Change Plan';
+                            actionIcon = Remix.arrow_up_circle_line;
+                            actionColor = AppColors.primary;
+                            actionHandler = onManagePlan;
+                          }
+
+                          return SizedBox(
+                            height: 40,
+                            child: ElevatedButton.icon(
+                              onPressed: actionHandler,
+                              icon: Icon(actionIcon, size: 15),
+                              label: Text(
+                                actionLabel,
+                                style: GoogleFonts.outfit(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: actionColor,
+                                disabledBackgroundColor: AppColors.primaryLight,
+                                disabledForegroundColor: AppColors.primaryDark,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
                             ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isExpired
-                                ? AppColors.error
-                                : (((sub.pendingAmount ?? 0) > 0 ||
-                                          sub.isPending)
-                                      ? AppColors.warning
-                                      : AppColors.primary),
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
                   ],

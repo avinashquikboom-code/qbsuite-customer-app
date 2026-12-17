@@ -295,6 +295,94 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
                     );
                   },
                   onViewOrders: () => widget.onNavigateToTab?.call(3),
+                  planEntry: sub == null
+                      ? null
+                      : myPlans
+                            ?.where((e) => e.subscriptionId?.toString() == sub.id)
+                            .firstOrNull,
+                  onPayNow: sub == null
+                      ? null
+                      : () async {
+                          final own = myPlans
+                              ?.where((e) => e.subscriptionId?.toString() == sub.id)
+                              .firstOrNull;
+                          if (own != null && own.canPayNow) {
+                            await _payEntry(own);
+                            return;
+                          }
+                          // POS / proposal priced plans are never re-priced from the catalogue:
+                          // nothing due -> no checkout, never charge the plan price again.
+                          if (own != null &&
+                              (own.source == 'POS' || own.source == 'PROPOSAL')) {
+                            _snack(
+                              own.balanceAmount <= 0.01
+                                  ? 'This plan is fully paid. No payment is due.'
+                                  : 'This plan cannot be paid online. Please contact support.',
+                            );
+                            await refreshCustomerPlansData(ref);
+                            return;
+                          }
+                          final subId = int.tryParse(sub.id);
+                          final totalAmt =
+                              sub.totalAmount ?? sub.purchasedPrice;
+                          final paidAmt = sub.paidAmount ?? 0;
+                          final balAmt =
+                              sub.pendingAmount ??
+                              (totalAmt - paidAmt)
+                                  .clamp(0.0, totalAmt)
+                                  .toDouble();
+                          if (subId != null &&
+                              (balAmt > 0.01 || sub.isPending)) {
+                            final fallbackEntry = CustomerPlanEntry(
+                              key: 'sub-$subId',
+                              entryType: 'SUBSCRIPTION',
+                              subscriptionId: subId,
+                              planId: int.tryParse(sub.planId),
+                              planName: sub.planName,
+                              features: sub.features,
+                              billingCycle: sub.billingCycle.code,
+                              source: 'POS',
+                              sourceLabel: 'POS',
+                              invoiceNo: null,
+                              purchaseDate: sub.purchaseDate,
+                              totalAmount: totalAmt,
+                              paidAmount: paidAmt,
+                              balanceAmount: balAmt,
+                              paymentStatus: sub.paymentStatus ?? 'PENDING',
+                              subscriptionStatus: sub.status.name.toUpperCase(),
+                              isActive: sub.status == SubscriptionStatus.active,
+                              startDate: sub.startDate,
+                              endDate: sub.endDate,
+                              nextDueDate: sub.dueDate,
+                              nextDueAmount: balAmt,
+                              canPayNow: true,
+                              canRetryPayment:
+                                  (sub.paymentStatus ?? '')
+                                      .toUpperCase()
+                                      .contains('FAILED'),
+                              payActionType: 'BALANCE',
+                            );
+                            await _payEntry(fallbackEntry);
+                            return;
+                          }
+                          final plans = plansAsync.asData?.value ?? [];
+                          if (plans.isEmpty) {
+                            _snack('Unable to load plan details for checkout.');
+                            return;
+                          }
+                          final targetPlan = plans.firstWhere(
+                            (p) => p.id == sub.planId || p.code == sub.planCode,
+                            orElse: () => plans.first,
+                          );
+                          await CheckoutBottomSheet.show(
+                            context: context,
+                            plan: targetPlan,
+                            cycle: sub.billingCycle,
+                            onOrderSuccess: (newOrder) {
+                              widget.onNavigateToTab?.call(3);
+                            },
+                          );
+                        },
                 ),
                 loading: () => const SizedBox(
                   height: 120,
@@ -600,7 +688,7 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
             _snack('This proposal is no longer open for payment.');
             break;
           }
-          await _payPosProposal(offer);
+          await _payPosProposal(offer, pricing: entry.pricing);
           break;
         case 'LEAD_PROPOSAL':
           final records = ref.read(customerProposalsProvider).asData?.value ?? [];
@@ -656,15 +744,34 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
     }
   }
 
-  Future<void> _payPosProposal(PosProposalOffer offer) async {
+  Future<void> _payPosProposal(PosProposalOffer offer, {PlanPricing? pricing}) async {
     final plan = offer.toCheckoutPlan();
     final cycle = offer.billingCycle;
     if (plan == null || cycle == null) return;
+    // Saved POS snapshot (original price, discount, tax) - the same figures the backend returns in
+    // my-plans `pricing`; used when the payment starts from the proposal card instead of a plan entry.
+    final snapshotPricing = pricing ??
+        PlanPricing(
+          source: 'POS_PROPOSAL',
+          originalPrice: offer.originalPrice,
+          billingCycle: null,
+          discountType: offer.discountAmount > 0 ? offer.discountType : null,
+          discountValue: offer.discountAmount > 0 ? offer.discountValue : null,
+          discountAmount: offer.discountAmount,
+          taxRate: (offer.taxAmount ?? 0) > 0 ? 18 : 0,
+          taxAmount: offer.taxAmount ?? 0,
+          extraCharges: 0,
+          roundOff: 0,
+          finalPayable: offer.totalWithTax ?? plan.priceFor(cycle),
+          amountPaid: 0,
+          outstanding: offer.totalWithTax ?? plan.priceFor(cycle),
+        );
     final order = await CheckoutBottomSheet.show(
       context: context,
       plan: plan,
       cycle: cycle,
       posProposalId: offer.proposalId,
+      pricing: snapshotPricing,
     );
     if (order != null && mounted) {
       await refreshCustomerPlansData(ref);

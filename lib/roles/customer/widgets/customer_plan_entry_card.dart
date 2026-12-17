@@ -65,7 +65,7 @@ class CustomerPlanEntryCard extends StatelessWidget {
       case 'REFUNDED':
         return (label: 'REFUNDED', color: AppColors.textSecondary);
       default:
-        return (label: 'PAYMENT PENDING', color: AppColors.warning);
+        return (label: 'UNPAID', color: AppColors.warning);
     }
   }
 
@@ -76,9 +76,9 @@ class CustomerPlanEntryCard extends StatelessWidget {
       case 'UPCOMING':
         return (label: 'UPCOMING', color: AppColors.primary);
       case 'PENDING_PAYMENT':
-        return (label: 'AWAITING PAYMENT', color: AppColors.warning);
+        return (label: 'PENDING PAYMENT', color: AppColors.warning);
       case 'PROPOSAL_SENT':
-        return (label: 'PROPOSAL SENT', color: AppColors.primary);
+        return (label: 'PENDING PAYMENT', color: AppColors.warning);
       case 'PAST_DUE':
         return (label: 'PAST DUE', color: AppColors.error);
       case 'TRIAL':
@@ -147,7 +147,7 @@ class CustomerPlanEntryCard extends StatelessWidget {
     final payLabel = entry.canRetryPayment
         ? 'Retry Payment'
         : entry.isProposal
-        ? 'Pay Now'
+        ? 'Pay Now ${_money(entry.balanceAmount)}'
         : entry.paidAmount > 0
         ? 'Pay Remaining Amount ${_money(entry.nextDueAmount ?? entry.balanceAmount)}'
         : 'Pay Now ${_money(entry.nextDueAmount ?? entry.balanceAmount)}';
@@ -267,7 +267,21 @@ class CustomerPlanEntryCard extends StatelessWidget {
               entry.isProposal ? 'Proposal date' : 'Purchase date',
               _date(entry.purchaseDate),
             ),
-            _kv('Total plan amount', _money(entry.totalAmount)),
+            if (entry.pricing != null) ...[
+              _kv('Original price', _money(entry.pricing!.originalPrice)),
+              if (entry.pricing!.discountAmount > 0)
+                _kv(
+                  entry.pricing!.discountLabel,
+                  '-${_money(entry.pricing!.discountAmount)}',
+                  color: AppColors.success,
+                ),
+              if (entry.pricing!.taxAmount > 0)
+                _kv(entry.pricing!.taxLabel, '+${_money(entry.pricing!.taxAmount)}'),
+              if (entry.pricing!.extraCharges > 0)
+                _kv('Extra charges', '+${_money(entry.pricing!.extraCharges)}'),
+              _kv('Final payable', _money(entry.totalAmount), bold: true),
+            ] else
+              _kv('Total plan amount', _money(entry.totalAmount)),
             if (!entry.isProposal &&
                 entry.totalAmount > 0 &&
                 entry.paidAmount > 0 &&
@@ -361,12 +375,28 @@ class CustomerPlanEntryCard extends StatelessWidget {
                             color: Colors.white,
                           ),
                         )
-                      : Text(
-                          payLabel,
-                          style: GoogleFonts.outfit(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              entry.canRetryPayment
+                                  ? Remix.refresh_line
+                                  : Remix.secure_payment_line,
+                              size: 17,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                payLabel,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                 ),
               ),
