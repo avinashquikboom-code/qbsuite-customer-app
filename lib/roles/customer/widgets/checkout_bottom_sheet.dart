@@ -10,6 +10,7 @@ import 'package:quickboom_crm_customer/roles/customer/widgets/payment_status_vie
 import 'package:quickboom_crm_customer/core/utils/app_toast.dart';
 import 'package:quickboom_crm_customer/core/theme/app_colors.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_entry.dart';
 import 'package:quickboom_crm_customer/roles/customer/services/customer_subscription_service.dart';
 import 'package:quickboom_crm_customer/roles/customer/services/customer_service.dart';
 import 'package:quickboom_crm_customer/roles/customer/viewmodels/customer_subscription_viewmodel.dart';
@@ -23,6 +24,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
   /// Admin POS proposal being paid: the billing cycle, amount and discount come
   /// from the saved proposal, so cycle, advance and coupon choices are hidden.
   final int? posProposalId;
+  final CustomerPlanEntry? balanceEntry;
   final void Function(CustomerOrder order)? onOrderSuccess;
 
   const CheckoutBottomSheet({
@@ -31,6 +33,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
     required this.initialCycle,
     this.proposalId,
     this.posProposalId,
+    this.balanceEntry,
     this.onOrderSuccess,
   });
 
@@ -40,6 +43,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
     required SubscriptionBillingCycle cycle,
     int? proposalId,
     int? posProposalId,
+    CustomerPlanEntry? balanceEntry,
     void Function(CustomerOrder order)? onOrderSuccess,
   }) {
     return showModalBottomSheet<CustomerOrder>(
@@ -51,6 +55,7 @@ class CheckoutBottomSheet extends ConsumerStatefulWidget {
         initialCycle: cycle,
         proposalId: proposalId,
         posProposalId: posProposalId,
+        balanceEntry: balanceEntry,
         onOrderSuccess: onOrderSuccess,
       ),
     );
@@ -81,6 +86,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
   bool _applyingCoupon = false;
 
   bool get _isPosProposal => widget.posProposalId != null;
+  bool get _isBalancePayment => widget.balanceEntry != null;
 
   @override
   void initState() {
@@ -105,7 +111,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
       final planPm = widget.plan.paymentMethods;
       final onlineEnabled = planPm != null ? planPm.online : config.online;
-      final offlineEnabled = (_isPosProposal || !PaymentPlatform.offlinePaymentAllowed)
+      final offlineEnabled = (_isPosProposal || _isBalancePayment || !PaymentPlatform.offlinePaymentAllowed)
           ? false
           : (planPm != null ? planPm.offline : config.offline);
 
@@ -226,6 +232,24 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
     setState(() => _isProcessing = true);
 
     try {
+      if (_isBalancePayment) {
+        final ok = await payPlanBalance(
+          ref,
+          widget.balanceEntry!,
+          planName: widget.plan.name,
+        );
+        if (!mounted) return;
+        if (ok) {
+          Navigator.pop(context, null);
+          AppToast.success(
+            context,
+            'Payment received. Your plan has been updated.',
+            title: 'Transaction Successful',
+          );
+        }
+        return;
+      }
+
       if (isOffline) {
         // OFFLINE PAYMENT (BANK TRANSFER / CASH / UPI) FLOW
         final refNum = _offlineRefController.text.trim();
@@ -494,9 +518,12 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
         (basePrice * 0.18);
     final fullPlanTotal = (_couponQuote?['finalAmount'] as num?)?.toDouble() ??
         (basePrice + gstTax);
-    final isAdvance = _paymentOption == 'ADVANCE';
-    final finalAmount = (_couponQuote?['chargedTotal'] as num?)?.toDouble() ??
-        (isAdvance ? (fullPlanTotal * 0.5) : fullPlanTotal);
+    final isAdvance = !_isBalancePayment && _paymentOption == 'ADVANCE';
+    final balanceEntry = widget.balanceEntry;
+    final finalAmount = balanceEntry != null
+        ? (balanceEntry.nextDueAmount ?? balanceEntry.balanceAmount)
+        : ((_couponQuote?['chargedTotal'] as num?)?.toDouble() ??
+            (isAdvance ? (fullPlanTotal * 0.5) : fullPlanTotal));
     final remainingBalance = isAdvance ? (fullPlanTotal * 0.5) : 0.0;
 
     return Container(
@@ -621,7 +648,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                 const SizedBox(height: 18),
 
                 // Billing Cycle Selector Pill inside Checkout
-                if (!_isPosProposal)
+                if (!_isPosProposal && !_isBalancePayment)
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
@@ -687,7 +714,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                 const SizedBox(height: 18),
 
                 // Payment Option Selector (Full 100% vs 50% Advance)
-                if (!_isPosProposal) ...[
+                if (!_isPosProposal && !_isBalancePayment) ...[
                 Text(
                   'Payment Option',
                   style: GoogleFonts.outfit(
@@ -944,7 +971,7 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
 
                 const SizedBox(height: 18),
 
-                if (!_isPosProposal)
+                if (!_isPosProposal && !_isBalancePayment)
                 TextField(
                   controller: _couponController,
                   textCapitalization: TextCapitalization.characters,
@@ -1001,30 +1028,47 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                   ),
                   child: Column(
                     children: [
-                      _buildPriceRow(
-                        'Total Plan Price',
-                        '₹${_formatPrice(basePrice)}',
-                      ),
-                      if (_couponQuote != null) ...[
-                        const SizedBox(height: 8),
+                      if (balanceEntry != null) ...[
                         _buildPriceRow(
-                          'Coupon ${_couponQuote!['couponCode']}',
-                          '-₹${_formatPrice(discountAmount)}',
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      _buildPriceRow('GST (18%)', '₹${_formatPrice(gstTax)}'),
-                      if (isAdvance) ...[
-                        const SizedBox(height: 8),
-                        _buildPriceRow(
-                          'Total with GST',
-                          '₹${_formatPrice(fullPlanTotal)}',
+                          'Original Plan Amount',
+                          '₹${_formatPrice(balanceEntry.totalAmount)}',
                         ),
                         const SizedBox(height: 8),
                         _buildPriceRow(
-                          'Remaining on Delivery (50%)',
-                          '₹${_formatPrice(remainingBalance)}',
+                          'Previously Paid',
+                          '-₹${_formatPrice(balanceEntry.paidAmount)}',
                         ),
+                        const SizedBox(height: 8),
+                        _buildPriceRow(
+                          'Remaining Balance',
+                          '₹${_formatPrice(balanceEntry.balanceAmount)}',
+                        ),
+                      ] else ...[
+                        _buildPriceRow(
+                          'Total Plan Price',
+                          '₹${_formatPrice(basePrice)}',
+                        ),
+                        if (_couponQuote != null) ...[
+                          const SizedBox(height: 8),
+                          _buildPriceRow(
+                            'Coupon ${_couponQuote!['couponCode']}',
+                            '-₹${_formatPrice(discountAmount)}',
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        _buildPriceRow('GST (18%)', '₹${_formatPrice(gstTax)}'),
+                        if (isAdvance) ...[
+                          const SizedBox(height: 8),
+                          _buildPriceRow(
+                            'Total with GST',
+                            '₹${_formatPrice(fullPlanTotal)}',
+                          ),
+                          const SizedBox(height: 8),
+                          _buildPriceRow(
+                            'Remaining on Delivery (50%)',
+                            '₹${_formatPrice(remainingBalance)}',
+                          ),
+                        ],
                       ],
                       const SizedBox(height: 10),
                       const Divider(height: 1, color: AppColors.borderLight),
@@ -1033,9 +1077,11 @@ class _CheckoutBottomSheetState extends ConsumerState<CheckoutBottomSheet> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            isAdvance
-                                ? 'Advance Payable Now'
-                                : 'Final Payable Amount',
+                            balanceEntry != null
+                                ? 'Amount Payable Now'
+                                : (isAdvance
+                                    ? 'Advance Payable Now'
+                                    : 'Final Payable Amount'),
                             style: GoogleFonts.outfit(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,

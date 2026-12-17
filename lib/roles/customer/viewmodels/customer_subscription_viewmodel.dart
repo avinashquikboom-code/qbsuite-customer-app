@@ -1,3 +1,4 @@
+import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_entry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quickboom_crm_customer/core/services/razorpay_checkout_service.dart';
@@ -29,6 +30,7 @@ Future<void> refreshAllCustomerSubscriptionData(
         '${startDate.year.toString().padLeft(4, '0')}-${startDate.month.toString().padLeft(2, '0')}-${startDate.day.toString().padLeft(2, '0')}';
 
     ref.invalidate(currentSubscriptionProvider);
+    ref.invalidate(customerMyPlansProvider);
     ref.invalidate(customerUpcomingPlanProvider);
     ref.invalidate(customerEffectivePlanProvider);
     ref.invalidate(currentCustomerSubscriptionProvider);
@@ -66,6 +68,7 @@ Future<void> refreshCustomerPlansData(dynamic ref) async {
     ref.invalidate(customerEffectivePlanProvider);
     ref.invalidate(customerRenewalStatusProvider);
     ref.invalidate(customerPosProposalProvider);
+    ref.invalidate(customerMyPlansProvider);
   } catch (e) {
     debugPrint('[CustomerSubscription] Error during plans data refresh: $e');
   }
@@ -511,6 +514,55 @@ final currentCustomerSubscriptionProvider =
       final service = ref.watch(customerSubscriptionServiceProvider);
       return service.getCurrentSubscriptionDetails();
     });
+
+/// All of this customer's plans, any channel (GET /customer/my-plans).
+final customerMyPlansProvider =
+    FutureProvider.autoDispose<List<CustomerPlanEntry>>((ref) async {
+      final service = ref.watch(customerSubscriptionServiceProvider);
+      return service.getMyPlans();
+    });
+
+/// Pays the outstanding balance of one of the customer's plans.
+/// The amount is decided by the server; success is only reported after backend verification.
+Future<bool> payPlanBalance(dynamic ref, CustomerPlanEntry entry, {String? planName}) async {
+  final subscriptionId = entry.subscriptionId;
+  if (subscriptionId == null) return false;
+  if (ref.read(checkoutProcessingProvider)) return false; // double-tap guard
+  ref.read(checkoutProcessingProvider.notifier).setProcessing(true);
+  try {
+    final service = ref.read(customerSubscriptionServiceProvider);
+    final order = await service.createBalanceOrder(subscriptionId);
+    final orderId = order['orderId']?.toString();
+    final keyId = order['razorpayKeyId']?.toString().trim();
+    if (orderId == null || orderId.isEmpty || keyId == null || keyId.isEmpty) {
+      throw Exception(order['message']?.toString() ?? 'Payment could not be started. Please try again.');
+    }
+    final customer = order['customer'] as Map?;
+    final result = await ref.read(razorpayCheckoutServiceProvider).openCheckout(
+      keyId: keyId,
+      orderId: orderId,
+      amountInPaise: (order['amount'] as num).toInt(),
+      planName: planName ?? entry.planName,
+      businessName: customer?['name']?.toString() ?? 'QB Suite Marketing',
+      customerEmail: customer?['email']?.toString(),
+      customerPhone: customer?['phone']?.toString(),
+    );
+    if (!result.isSuccess) {
+      throw Exception(result.errorMessage ?? 'Payment was cancelled or failed.');
+    }
+    // The Razorpay callback is not proof of payment: the backend verifies before anything changes.
+    await service.verifyBalancePayment(
+      subscriptionId: subscriptionId,
+      razorpayOrderId: orderId,
+      razorpayPaymentId: result.paymentId!,
+      razorpaySignature: result.signature!,
+    );
+    await refreshAllCustomerSubscriptionData(ref);
+    return true;
+  } finally {
+    ref.read(checkoutProcessingProvider.notifier).setProcessing(false);
+  }
+}
 
 /// Admin POS proposal offered to this customer (GET /customer/pos-proposal), or null.
 final customerPosProposalProvider =

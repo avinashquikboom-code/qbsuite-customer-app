@@ -9,6 +9,10 @@ import 'package:quickboom_crm_customer/roles/customer/viewmodels/customer_subscr
 import 'package:quickboom_crm_customer/roles/customer/widgets/billing_cycle_toggle.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/checkout_bottom_sheet.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/current_plan_card.dart';
+import 'package:quickboom_crm_customer/roles/customer/widgets/customer_plan_entry_card.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_entry.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
+import 'package:quickboom_crm_customer/roles/customer/services/customer_document_service.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/plan_card.dart';
 import 'package:quickboom_crm_customer/roles/customer/widgets/pos_proposal_offer_card.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/pos_proposal_offer.dart';
@@ -32,6 +36,7 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
   // until the customer picks a cycle themselves.
   bool _userPickedCycle = false;
   bool _proposedCyclePreselected = false;
+  String? _payingKey;
 
   @override
   void initState() {
@@ -140,11 +145,16 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
     final selectedPlanCode = ref.watch(selectedPlanCodeProvider);
     final plansAsync = ref.watch(plansProvider);
     final subAsync = ref.watch(currentSubscriptionProvider);
+    final myPlansAsync = ref.watch(customerMyPlansProvider);
+    final myPlans = myPlansAsync.asData?.value;
+    // Unified list loaded: proposals/POS offers are shown (with Pay Now) inside it.
+    final unifiedLoaded = myPlans != null;
     final posOffer = ref.watch(customerPosProposalProvider).asData?.value;
     // Latest unpaid proposal sent from the CRM lead (newest first).
     final latestProposal =
         ref.watch(customerProposalsProvider).asData?.value.firstOrNull;
-    final crmProposal = (posOffer == null || posOffer.isPaid) &&
+    final crmProposal = !unifiedLoaded &&
+            (posOffer == null || posOffer.isPaid) &&
             latestProposal != null &&
             !latestProposal.alreadyPaid
         ? latestProposal
@@ -213,7 +223,7 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 0. Admin POS proposal for this customer (saved proposal snapshot)
-              if (posOffer != null && !posOffer.isPaid)
+              if (!unifiedLoaded && posOffer != null && !posOffer.isPaid)
                 PosProposalOfferCard(
                   offer: posOffer,
                   onContinueToPayment: () => _payPosProposal(posOffer),
@@ -242,7 +252,10 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
 
               // 1. Current Active Plan Banner
               subAsync.when(
-                data: (sub) => CurrentPlanCard(
+                data: (sub) => (sub == null && (unifiedLoaded ? myPlans.isNotEmpty : myPlansAsync.isLoading))
+                    // The customer has other plans (pending / partial / proposal): never claim "No Active Subscription".
+                    ? const SizedBox.shrink()
+                    : CurrentPlanCard(
                   subscription: sub,
                   onManagePlan: () {
                     final plans = plansAsync.asData?.value ?? [];
@@ -346,6 +359,37 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
               ),
 
               const SizedBox(height: 8),
+
+              // 1b. Customer-specific plans from every channel (POS, proposals, app)
+              if (myPlans != null && myPlans.isNotEmpty) ...[
+                Text(
+                  'YOUR PLANS',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textSecondary.withValues(alpha: 0.8),
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final entry in myPlans)
+                  CustomerPlanEntryCard(
+                    key: ValueKey(entry.key),
+                    entry: entry,
+                    busy: _payingKey == entry.key,
+                    onPay: () => _payEntry(entry),
+                    onDownloadReceipt: _downloadReceipt,
+                  ),
+                const SizedBox(height: 8),
+              ] else if (myPlansAsync.hasError && subAsync.asData?.value == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextButton.icon(
+                    onPressed: () => refreshCustomerPlansData(ref),
+                    icon: const Icon(Remix.refresh_line, size: 15),
+                    label: const Text('Could not load your plans. Tap to retry'),
+                  ),
+                ),
 
               // 2. Section Header
               Text(
@@ -528,6 +572,88 @@ class _CustomerPlansViewState extends ConsumerState<CustomerPlansView>
         ),
       ),
     );
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _downloadReceipt(PlanPayment payment) async {
+    final id = payment.receiptId;
+    if (id == null) return;
+    try {
+      await ref.read(customerDocumentServiceProvider).downloadReceipt(receiptId: id, openAfterDownload: true);
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  /// Pay Now for any listed plan. Amounts are re-derived and payment verified by the backend.
+  Future<void> _payEntry(CustomerPlanEntry entry) async {
+    if (_payingKey != null) return;
+    try {
+      switch (entry.payActionType) {
+        case 'POS_PROPOSAL':
+          final offer = ref.read(customerPosProposalProvider).asData?.value;
+          if (offer == null || !offer.payable) {
+            _snack('This proposal is no longer open for payment.');
+            break;
+          }
+          await _payPosProposal(offer);
+          break;
+        case 'LEAD_PROPOSAL':
+          final records = ref.read(customerProposalsProvider).asData?.value ?? [];
+          final record = records.where((p) => p.id == entry.proposalId).firstOrNull;
+          if (record == null || record.alreadyPaid) {
+            _snack('This proposal is no longer open for payment.');
+            break;
+          }
+          await CheckoutBottomSheet.show(
+            context: context,
+            plan: record.toCheckoutPlan(),
+            cycle: record.billingCycle,
+            proposalId: record.id,
+          );
+          break;
+        case 'BALANCE':
+          final cycle = SubscriptionBillingCycle.fromString(entry.billingCycle);
+          final checkoutPlan = SubscriptionPlan(
+            id: (entry.planId ?? entry.subscriptionId ?? 0).toString(),
+            name: entry.planName,
+            subtitle: entry.invoiceNo ?? 'Outstanding Balance',
+            code: entry.invoiceNo ?? '',
+            description: '',
+            monthlyPrice: cycle == SubscriptionBillingCycle.monthly
+                ? entry.totalAmount
+                : 0,
+            quarterlyPrice: cycle == SubscriptionBillingCycle.quarterly
+                ? entry.totalAmount
+                : null,
+            halfYearlyPrice: cycle == SubscriptionBillingCycle.halfYearly
+                ? entry.totalAmount
+                : null,
+            yearlyPrice: cycle == SubscriptionBillingCycle.yearly
+                ? entry.totalAmount
+                : 0,
+            features: entry.features,
+          );
+          await CheckoutBottomSheet.show(
+            context: context,
+            plan: checkoutPlan,
+            cycle: cycle,
+            balanceEntry: entry,
+          );
+          break;
+        default:
+          _snack('This plan cannot be paid online. Please contact support.');
+      }
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _payingKey = null);
+      if (mounted) await refreshCustomerPlansData(ref);
+    }
   }
 
   Future<void> _payPosProposal(PosProposalOffer offer) async {

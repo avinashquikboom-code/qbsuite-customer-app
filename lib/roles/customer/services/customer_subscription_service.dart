@@ -13,6 +13,7 @@ import 'package:quickboom_crm_customer/core/services/secure_storage_service.dart
 import 'package:quickboom_crm_customer/core/utils/payment_platform.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_model.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/pos_proposal_offer.dart';
+import 'package:quickboom_crm_customer/roles/customer/models/customer_plan_entry.dart';
 import 'package:quickboom_crm_customer/roles/customer/models/customer_invoice_model.dart';
 
 final customerSubscriptionServiceProvider =
@@ -343,7 +344,10 @@ class CustomerSubscriptionService {
     CustomerSubscription? found;
     var subscriptionEndpointSucceeded = false;
     try {
-      final response = await _apiClient.get(AppUrl.effectivePlan);
+      final response = await _apiClient.get(
+        AppUrl.effectivePlan,
+        queryParameters: {'_ts': DateTime.now().millisecondsSinceEpoch},
+      );
       if (response.statusCode == 200) {
         subscriptionEndpointSucceeded = true;
         found = _subscriptionFromResponse(response.data);
@@ -356,7 +360,10 @@ class CustomerSubscriptionService {
 
     if (found == null || !found.isPurchasedPlanVisible) {
       try {
-        final currResponse = await _apiClient.get(AppUrl.currentSubscription);
+        final currResponse = await _apiClient.get(
+          AppUrl.currentSubscription,
+          queryParameters: {'_ts': DateTime.now().millisecondsSinceEpoch},
+        );
         if (currResponse.statusCode == 200) {
           subscriptionEndpointSucceeded = true;
           final parsed = _subscriptionFromResponse(currResponse.data);
@@ -533,7 +540,10 @@ class CustomerSubscriptionService {
         _apiClient.token != null &&
         _apiClient.token!.isNotEmpty) {
       try {
-        final response = await _apiClient.get(AppUrl.effectivePlan);
+        final response = await _apiClient.get(
+        AppUrl.effectivePlan,
+        queryParameters: {'_ts': DateTime.now().millisecondsSinceEpoch},
+      );
         if (response.statusCode == 200 && response.data != null) {
           final resData = response.data;
           final nested = resData is Map ? resData['data'] : null;
@@ -794,6 +804,7 @@ class CustomerSubscriptionService {
             if (status != null && status.isNotEmpty) 'status': status,
             'page': page,
             'limit': limit,
+            '_ts': DateTime.now().millisecondsSinceEpoch,
           },
         );
 
@@ -870,6 +881,7 @@ class CustomerSubscriptionService {
           if (status != null && status.isNotEmpty) 'status': status,
           'page': page,
           'limit': limit,
+          '_ts': DateTime.now().millisecondsSinceEpoch,
         },
       );
 
@@ -1576,6 +1588,69 @@ class CustomerSubscriptionService {
     }
     if (raw is! Map) return null;
     return PosProposalOffer.fromJson(Map<String, dynamic>.from(raw));
+  }
+
+  /// Every plan of the authenticated customer from all channels (GET /customer/my-plans).
+  /// Identity comes from the auth token; no customer id is sent.
+  Future<List<CustomerPlanEntry>> getMyPlans() async {
+    final client = _apiClient;
+    if (client == null) throw Exception('Authentication required.');
+    final response = await client.get(
+      '/customer/my-plans',
+      queryParameters: {'_ts': DateTime.now().millisecondsSinceEpoch},
+    );
+    dynamic raw = response.data;
+    while (raw is Map && raw['plans'] == null && raw.containsKey('data')) {
+      raw = raw['data'];
+    }
+    final list = raw is Map ? raw['plans'] : null;
+    if (list is! List) return [];
+    return list
+        .whereType<Map>()
+        .map((e) => CustomerPlanEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Balance payment step 1: the server computes the amount; only the plan id is sent.
+  Future<Map<String, dynamic>> createBalanceOrder(int subscriptionId) async {
+    try {
+      final response = await _postDroppingUnknownActivationDate(
+        '/payments/balance/order',
+        {'subscriptionId': subscriptionId},
+      );
+      final map = response.data is Map
+          ? Map<String, dynamic>.from(response.data as Map)
+          : <String, dynamic>{};
+      if (map['data'] is Map) map.addAll(Map<String, dynamic>.from(map['data'] as Map));
+      return map;
+    } on DioException catch (e) {
+      throw Exception(_extractDioErrorMessage(e, defaultMessage: 'Unable to start the payment. Please try again.'));
+    }
+  }
+
+  /// Balance payment step 2: the backend verifies the gateway signature and order before settling.
+  Future<Map<String, dynamic>> verifyBalancePayment({
+    required int subscriptionId,
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
+  }) async {
+    try {
+      final response = await _postDroppingUnknownActivationDate(
+        '/payments/balance/verify',
+        {
+          'subscriptionId': subscriptionId,
+          'razorpay_order_id': razorpayOrderId,
+          'razorpay_payment_id': razorpayPaymentId,
+          'razorpay_signature': razorpaySignature,
+        },
+      );
+      return response.data is Map
+          ? Map<String, dynamic>.from(response.data as Map)
+          : <String, dynamic>{};
+    } on DioException catch (e) {
+      throw Exception(_extractDioErrorMessage(e, defaultMessage: 'Payment could not be confirmed. Please contact support if you were charged.'));
+    }
   }
 
   /// Fetch proposals sent to the authenticated customer

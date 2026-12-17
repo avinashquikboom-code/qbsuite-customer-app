@@ -343,7 +343,24 @@ class CurrentPlanCard extends StatelessWidget {
     final total = sub.totalAmount ?? sub.purchasedPrice;
     final paid = sub.paidAmount ?? 0;
     final balance = sub.pendingAmount ?? (total - paid).clamp(0, total);
-    final paymentStatus = (sub.paymentStatus ?? 'UNKNOWN').replaceAll('_', ' ');
+    final rawPaymentStatus = (sub.paymentStatus ?? 'UNKNOWN')
+        .trim()
+        .toUpperCase();
+    final isPaid =
+        rawPaymentStatus == 'PAID' ||
+        (balance <= 0.01 && total > 0 && rawPaymentStatus != 'REFUNDED');
+    final isOverdue = rawPaymentStatus == 'OVERDUE';
+    final showNextPaymentDate =
+        !isPaid &&
+        balance > 0.01 &&
+        rawPaymentStatus != 'REFUNDED' &&
+        sub.dueDate != null;
+    final statusColor = isOverdue
+        ? AppColors.error
+        : balance > 0.01
+        ? AppColors.warning
+        : AppColors.primaryDark;
+    final paymentStatus = rawPaymentStatus.replaceAll('_', ' ');
     Widget amount(String label, double value, {Color? color}) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -387,17 +404,55 @@ class CurrentPlanCard extends StatelessWidget {
           style: GoogleFonts.outfit(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: balance > 0 ? AppColors.warning : AppColors.primaryDark,
+            color: statusColor,
           ),
         ),
-        if (sub.dueDate != null)
-          Text(
-            'Next due: ${_formatDate(sub.dueDate!)}',
-            style: GoogleFonts.outfit(
-              fontSize: 12,
-              color: AppColors.textSecondary,
+        if (showNextPaymentDate) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: (isOverdue ? AppColors.error : AppColors.warning)
+                  .withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: (isOverdue ? AppColors.error : AppColors.warning)
+                    .withValues(alpha: 0.25),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Remix.calendar_event_line,
+                  size: 15,
+                  color: isOverdue ? AppColors.error : AppColors.warning,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Next Payment Date',
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                Text(
+                  isOverdue
+                      ? 'Overdue · ${_formatDate(sub.dueDate!)}'
+                      : _formatDate(sub.dueDate!),
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: isOverdue ? AppColors.error : AppColors.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
+        ],
       ],
     );
   }

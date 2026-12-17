@@ -653,10 +653,15 @@ class CustomerSubscription {
           ? null
           : double.tryParse(json['totalAmount'].toString()),
       paymentStatus: json['paymentStatus']?.toString(),
-      dueDate: (json['dueDate'] ?? json['nextDueDate']) == null
+      dueDate:
+          (json['nextPaymentDue'] ?? json['nextDueDate'] ?? json['dueDate']) ==
+              null
           ? null
           : DateTime.tryParse(
-              (json['dueDate'] ?? json['nextDueDate']).toString(),
+              (json['nextPaymentDue'] ??
+                      json['nextDueDate'] ??
+                      json['dueDate'])
+                  .toString(),
             ),
       installments: json['installments'] is List
           ? (json['installments'] as List)

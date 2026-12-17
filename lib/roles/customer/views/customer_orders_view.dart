@@ -25,14 +25,33 @@ class CustomerOrdersView extends ConsumerStatefulWidget {
   ConsumerState<CustomerOrdersView> createState() => _CustomerOrdersViewState();
 }
 
-class _CustomerOrdersViewState extends ConsumerState<CustomerOrdersView> {
+class _CustomerOrdersViewState extends ConsumerState<CustomerOrdersView>
+    with WidgetsBindingObserver {
   int _selectedMainTab = 0; // 0: Orders, 1: Invoices
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
   String _statusFilter = 'ALL'; // ALL, PAID, PENDING, MONTHLY, YEARLY
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  // Payments/plans bought at the POS desk are server-side records: pull the
+  // latest orders, invoices and plan whenever the app returns to the foreground.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.read(customerOrdersProvider.notifier).refresh();
+      ref.read(customerInvoicesProvider.notifier).refresh();
+      refreshCustomerPlansData(ref);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchCtrl.dispose();
     super.dispose();
   }
