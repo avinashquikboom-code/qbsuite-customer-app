@@ -335,21 +335,21 @@ class CurrentPlanCard extends StatelessWidget {
     final total = sub.totalAmount ?? sub.purchasedPrice;
     final paid = sub.paidAmount ?? 0;
     final balance = sub.pendingAmount ?? (total - paid).clamp(0, total);
-    final rawPaymentStatus = (sub.paymentStatus ?? 'UNKNOWN')
-        .trim()
-        .toUpperCase();
+    // The Customer App never shows an "overdue" state: it is presented as the
+    // underlying payment state (partially paid / pending) with a plain next date.
+    final reportedStatus = (sub.paymentStatus ?? 'UNKNOWN').trim().toUpperCase();
+    final rawPaymentStatus = reportedStatus == 'OVERDUE'
+        ? (paid > 0.01 ? 'PARTIALLY_PAID' : 'PENDING')
+        : reportedStatus;
     final isPaid =
         rawPaymentStatus == 'PAID' ||
         (balance <= 0.01 && total > 0 && rawPaymentStatus != 'REFUNDED');
-    final isOverdue = rawPaymentStatus == 'OVERDUE';
     final showNextPaymentDate =
         !isPaid &&
         balance > 0.01 &&
         rawPaymentStatus != 'REFUNDED' &&
         sub.dueDate != null;
-    final statusColor = isOverdue
-        ? AppColors.error
-        : balance > 0.01
+    final statusColor = balance > 0.01
         ? AppColors.warning
         : AppColors.primaryDark;
     final paymentStatus = rawPaymentStatus.replaceAll('_', ' ');
@@ -405,12 +405,10 @@ class CurrentPlanCard extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: (isOverdue ? AppColors.error : AppColors.warning)
-                  .withValues(alpha: 0.08),
+              color: AppColors.warning.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: (isOverdue ? AppColors.error : AppColors.warning)
-                    .withValues(alpha: 0.25),
+                color: AppColors.warning.withValues(alpha: 0.25),
               ),
             ),
             child: Row(
@@ -418,7 +416,7 @@ class CurrentPlanCard extends StatelessWidget {
                 Icon(
                   Remix.calendar_event_line,
                   size: 15,
-                  color: isOverdue ? AppColors.error : AppColors.warning,
+                  color: AppColors.warning,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -432,13 +430,11 @@ class CurrentPlanCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  isOverdue
-                      ? 'Overdue · ${_formatDate(sub.dueDate!)}'
-                      : _formatDate(sub.dueDate!),
+                  _formatDate(sub.dueDate!),
                   style: GoogleFonts.outfit(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
-                    color: isOverdue ? AppColors.error : AppColors.textPrimary,
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],

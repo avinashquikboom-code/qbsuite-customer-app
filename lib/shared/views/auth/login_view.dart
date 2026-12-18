@@ -16,6 +16,7 @@ import 'package:quickboom_crm_customer/core/models/permission_model.dart';
 import 'package:quickboom_crm_customer/core/services/crm_access.dart';
 import 'package:quickboom_crm_customer/core/services/permission_manager.dart';
 import 'package:quickboom_crm_customer/core/utils/app_toast.dart';
+import 'package:quickboom_crm_customer/core/utils/auth_error_mapper.dart';
 import 'package:quickboom_crm_customer/shared/widgets/auth/access_restricted_dialog.dart';
 import 'package:quickboom_crm_customer/shared/widgets/auth/auth_header.dart';
 import 'package:quickboom_crm_customer/shared/widgets/auth/login_input_field.dart';
@@ -914,8 +915,17 @@ class _LoginViewState extends ConsumerState<LoginView> {
       }
     }
 
-    // 1. 403 Forbidden: UNAUTHORIZED ACCOUNT / DEPARTMENT
-    // Clearly distinguished from invalid credentials / incorrect passwords.
+    final code = responseData is Map ? responseData['code']?.toString() : null;
+    final mapped = AuthErrorMapper.map(
+      statusCode: statusCode,
+      code: code,
+      rawMessage: msg,
+      dioType: e.type,
+      isCustomer: _currentRole == MobileUserRole.customer,
+      usesPassword: _usesPassword,
+    );
+
+    // 1. 403 Forbidden: UNAUTHORIZED ACCOUNT / DEPARTMENT / NON-WON LEAD
     if (statusCode == 403) {
       unawaited(SecureStorageService.clearAll());
       unawaited(
@@ -923,52 +933,17 @@ class _LoginViewState extends ConsumerState<LoginView> {
       );
       PermissionManager.instance.clear();
 
-      final authMsg = msg.isNotEmpty ? msg : kCrmAccessRestrictedMessage;
-      final authTitle = title ?? kCrmAccessRestrictedTitle;
+      final authMsg = mapped.message.isNotEmpty ? mapped.message : kCrmAccessRestrictedMessage;
+      final authTitle = title ?? mapped.title;
       _showAccessRestrictedUI(title: authTitle, message: authMsg);
       return;
     }
 
-    // 2. 401 Unauthorized: INCORRECT PASSWORD / INVALID CREDENTIALS
-    // DO NOT show Access Restricted error for incorrect passwords!
-    if (statusCode == 401) {
-      final code = responseData is Map ? responseData['code']?.toString() : null;
-      final invalidCredMsg = msg.isNotEmpty
-          ? (msg.toLowerCase() == 'invalid credentials' &&
-                    _currentRole == MobileUserRole.customer
-                ? 'Incorrect email/mobile number or password.'
-                : msg)
-          : (_usesPassword
-                ? 'Invalid email/ID or password. Please try again.'
-                : 'Invalid credentials or OTP. Please try again.');
-      AppToast.error(
-        context,
-        invalidCredMsg,
-        title: code == 'PASSWORD_NOT_SET'
-            ? 'Set Up Your Password'
-            : 'Login Failed',
-      );
-      return;
-    }
-
-    if (msg.isEmpty) {
-      if (statusCode == 400) {
-        msg = 'Invalid request. Please check the details entered.';
-      } else if (statusCode == 404) {
-        msg = 'Account not found. Please verify your details.';
-      } else if (statusCode == 429) {
-        msg = 'Too many requests. Please wait a moment and try again.';
-      } else if (statusCode == 500) {
-        msg = 'Server error. Please try again later.';
-      } else if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout) {
-        msg = 'Please check your internet connection and try again.';
-      } else {
-        msg = defaultMsg;
-      }
-    }
-
-    AppToast.error(context, msg, title: title);
+    AppToast.error(
+      context,
+      mapped.message.isNotEmpty ? mapped.message : defaultMsg,
+      title: title ?? mapped.title,
+    );
   }
 
   String _getPortalSubtitle() {

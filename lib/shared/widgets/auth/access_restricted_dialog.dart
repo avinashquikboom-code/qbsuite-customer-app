@@ -5,8 +5,8 @@ import 'package:quickboom_crm_customer/core/services/crm_access.dart';
 
 /// Clean, responsive error component for CRM login authorization restrictions.
 ///
-/// Clearly indicates that CRM access is limited to BPO and Sales employees,
-/// displays the authorization error returned by the backend, and provides a
+/// Displays the authorization error returned by the backend (e.g. a customer
+/// whose lead is not yet WON), and provides a
 /// "Try Another Account" button to reset the login form.
 class AccessRestrictedCard extends StatelessWidget {
   final String title;
@@ -15,6 +15,11 @@ class AccessRestrictedCard extends StatelessWidget {
   final VoidCallback? onDismiss;
   final bool isModal;
 
+  /// Optional badge under the title (e.g. an audience label). The customer app
+  /// never shows a workforce label: genuine customers must not be told the app
+  /// is for BPO/Sales staff.
+  final String? badgeLabel;
+
   const AccessRestrictedCard({
     super.key,
     this.title = kCrmAccessRestrictedTitle,
@@ -22,6 +27,7 @@ class AccessRestrictedCard extends StatelessWidget {
     required this.onTryAnotherAccount,
     this.onDismiss,
     this.isModal = false,
+    this.badgeLabel,
   });
 
   @override
@@ -88,36 +94,42 @@ class AccessRestrictedCard extends StatelessWidget {
                         color: const Color(0xFF0F172A),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEE2E2),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Remix.team_line,
-                            size: 11,
-                            color: Color(0xFFDC2626),
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              'BPO & Sales Workforce Only',
-                              style: GoogleFonts.outfit(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFFDC2626),
-                              ),
-                              overflow: TextOverflow.ellipsis,
+                    if (badgeLabel != null &&
+                        badgeLabel!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEE2E2),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Remix.team_line,
+                              size: 11,
+                              color: Color(0xFFDC2626),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                badgeLabel!,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFFDC2626),
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -217,7 +229,7 @@ class AccessRestrictedCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    'Contact your administrator if you believe this is a mistake.',
+                    'Contact support if you believe this is a mistake.',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.outfit(
                       fontSize: 11.5,

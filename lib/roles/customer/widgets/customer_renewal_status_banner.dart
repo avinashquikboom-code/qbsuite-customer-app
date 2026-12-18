@@ -298,37 +298,21 @@ class CustomerRenewalStatusBanner extends ConsumerWidget {
     if (status == 'PENDING_PAYMENT' ||
         status == 'PARTIAL_PAYMENT' ||
         status == 'OVERDUE') {
-      final isOverdue = status == 'OVERDUE';
+      // Overdue is never surfaced to customers: it renders like a pending balance.
       final isPartial = status == 'PARTIAL_PAYMENT';
-      final bgColor = isOverdue
-          ? const Color(0xFFFEF2F2)
-          : const Color(0xFFFFFBEB);
-      final borderColor = isOverdue
-          ? const Color(0xFFFECACA)
-          : const Color(0xFFFDE68A);
-      final iconBg = isOverdue
-          ? const Color(0xFFFEE2E2)
-          : const Color(0xFFFEF3C7);
-      final accentColor = isOverdue
-          ? const Color(0xFFDC2626)
-          : const Color(0xFFD97706);
-      final titleColor = isOverdue
-          ? const Color(0xFF991B1B)
-          : const Color(0xFF92400E);
-      final subtitleColor = isOverdue
-          ? const Color(0xFFB91C1C)
-          : const Color(0xFFB45309);
+      const bgColor = Color(0xFFFFFBEB);
+      const borderColor = Color(0xFFFDE68A);
+      const iconBg = Color(0xFFFEF3C7);
+      const accentColor = Color(0xFFD97706);
+      const titleColor = Color(0xFF92400E);
+      const subtitleColor = Color(0xFFB45309);
 
       final totalAmount = renewal.totalAmount ?? renewal.originalPlanValue;
       final paidAmount = renewal.paidAmount ?? 0.0;
       final pendingAmount =
           renewal.pendingAmount ??
           ((totalAmount - paidAmount) > 0 ? (totalAmount - paidAmount) : 0.0);
-      final statusLabel = isOverdue
-          ? 'Overdue'
-          : isPartial
-          ? 'Partially Paid'
-          : 'Pending';
+      final statusLabel = isPartial ? 'Partially Paid' : 'Pending';
       final dueText =
           renewal.dueDate != null && renewal.dueDate!.length >= 10
           ? renewal.dueDate!.substring(0, 10)
@@ -343,7 +327,7 @@ class CustomerRenewalStatusBanner extends ConsumerWidget {
           border: Border.all(color: borderColor, width: 1.5),
           boxShadow: [
             BoxShadow(
-              color: (isOverdue ? Colors.red : Colors.amber).withValues(
+              color: Colors.amber.withValues(
                 alpha: 0.08,
               ),
               blurRadius: 10,
@@ -363,9 +347,7 @@ class CustomerRenewalStatusBanner extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
-                    isOverdue
-                        ? Remix.error_warning_line
-                        : Remix.wallet_3_line,
+                    Remix.wallet_3_line,
                     color: accentColor,
                     size: 18,
                   ),
